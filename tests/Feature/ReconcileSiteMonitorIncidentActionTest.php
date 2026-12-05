@@ -12,9 +12,13 @@ use Capell\SiteMonitor\Events\SiteMonitorIncidentResolved;
 use Capell\SiteMonitor\Models\SiteMonitorIncident;
 use Capell\SiteMonitor\Models\SiteMonitorRun;
 use Capell\SiteMonitor\Models\SiteMonitorTarget;
+use Capell\Tests\Support\Concerns\UsesIsolatedMigrationDatabase;
 use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+
+// The after-commit regressions below deliberately end the harness transaction.
+uses(UsesIsolatedMigrationDatabase::class);
 
 it('opens an incident only after the target failure threshold is reached', function (): void {
     Event::fake([
