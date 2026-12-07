@@ -288,10 +288,11 @@ it('requires a Core release that provides the HTTP alert transport', function ()
     $constraint = data_get($composer, 'require.capell-app/core');
     throw_unless(is_string($constraint), RuntimeException::class, 'Site Monitor must declare a Core dependency.');
 
-    // 1.0.78 ships the HTTP alert transport; the floor may sit at a later
-    // release that the next full release publishes alongside this package.
+    // 1.0.78 ships the HTTP alert transport. The floor may sit at any later
+    // release (other manifest contracts raise it), so only a later 1.x release
+    // is asserted to satisfy it, never a specific patch above 1.0.78.
     expect(Semver::satisfies('1.0.77', $constraint))->toBeFalse()
-        ->and(Semver::satisfies('1.0.79', $constraint))->toBeTrue();
+        ->and(Semver::satisfies('1.99.0', $constraint))->toBeTrue();
 
     $lock = capell_json_file_array(dirname(__DIR__, 4) . '/composer.lock');
     $packages = $lock['packages'] ?? null;

@@ -46,17 +46,20 @@
     "contributes": [
         {
             "type": "admin-page",
+            "label": "Site monitor",
             "class": "Capell\\SiteMonitor\\Manifest\\SiteMonitorDashboardPageContribution",
             "pageClass": "Capell\\SiteMonitor\\Filament\\Pages\\SiteMonitorDashboardPage",
             "labelKey": "capell-site-monitor::package.navigation.dashboard"
         },
         {
             "type": "admin-resource",
+            "label": "Monitor targets",
             "class": "Capell\\SiteMonitor\\Manifest\\SiteMonitorTargetResourceContribution",
             "resourceClass": "Capell\\SiteMonitor\\Filament\\Resources\\SiteMonitorTargets\\SiteMonitorTargetResource"
         },
         {
             "type": "admin-resource",
+            "label": "Monitor incidents",
             "class": "Capell\\SiteMonitor\\Manifest\\SiteMonitorIncidentResourceContribution",
             "resourceClass": "Capell\\SiteMonitor\\Filament\\Resources\\SiteMonitorIncidents\\SiteMonitorIncidentResource"
         },
@@ -113,6 +116,9 @@
             ]
         }
     ],
+    "uninstall": {
+        "dataBehaviour": "keeps"
+    },
     "database": {
         "migrations": true,
         "settings": false,

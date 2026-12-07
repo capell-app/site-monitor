@@ -17,6 +17,7 @@ use Capell\SiteMonitor\Events\SiteMonitorIncidentManuallyTransitioned;
 use Capell\SiteMonitor\Events\SiteMonitorIncidentResolved;
 use Capell\SiteMonitor\Filament\Pages\SiteMonitorDashboardPage;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorIncidents\Pages\EditSiteMonitorIncident;
+use Capell\SiteMonitor\Filament\Resources\SiteMonitorIncidents\Pages\ListSiteMonitorIncidents;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorIncidents\SiteMonitorIncidentResource;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorTargets\Pages\CreateSiteMonitorTarget;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorTargets\Pages\EditSiteMonitorTarget;
@@ -641,4 +642,48 @@ it('renders dashboard observation guidance and enabled evidence counters for an 
     throw_unless($instance instanceof SiteMonitorDashboardPage, RuntimeException::class, 'Dashboard component missing.');
     expect($instance->dashboard()->overdueTargets)->toBe(1)
         ->and($instance->dashboard()->neverCheckedTargets)->toBe(0);
+});
+
+it('counts open incidents on the site the operator can see and shows only each tab\'s incidents', function (string $tab, string $expectedKey): void {
+    $this->actingAs(siteMonitorPolicyActor([siteMonitorPolicyPermission('view_any', 'SiteMonitorIncident')]));
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $incident = fn (SiteMonitorTarget $target, string $status): SiteMonitorIncident => SiteMonitorIncident::query()->create([
+        'target_id' => $target->id, 'status' => $status, 'opened_at' => now(),
+        'severity' => 'critical', 'summary' => 'Service failure', 'failure_count' => 2,
+    ]);
+    $target = siteMonitorResourceTarget(10);
+    $incidents = collect([
+        'open' => $incident($target, 'open'),
+        'resolved' => $incident($target, 'resolved'),
+    ]);
+    $foreign = $incident(siteMonitorResourceTarget(20), 'open');
+
+    $page = Livewire::test(ListSiteMonitorIncidents::class)
+        ->set('activeTab', $tab)
+        ->assertSuccessful()
+        ->assertCanSeeTableRecords($incidents->only([$expectedKey]))
+        ->assertCanNotSeeTableRecords($incidents->except([$expectedKey])->push($foreign));
+
+    expect(capell_test_instance($page->instance(), ListSiteMonitorIncidents::class)->getTabs()['open']->getBadge())->toBe('1');
+})->with([
+    'open' => ['open', 'open'],
+    'resolved' => ['resolved', 'resolved'],
+]);
+
+it('filters targets by state and by whether checks are switched on', function (): void {
+    $this->actingAs(siteMonitorPolicyActor([siteMonitorPolicyPermission('view_any', 'SiteMonitorTarget')]));
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $failing = siteMonitorResourceTarget(10);
+    $failing->update(['current_state' => SiteMonitorState::Failing]);
+    $paused = siteMonitorResourceTarget(10);
+    $paused->update(['enabled' => false, 'current_state' => SiteMonitorState::Passing]);
+
+    Livewire::test(ListSiteMonitorTargets::class)
+        ->filterTable('current_state', SiteMonitorState::Failing->value)
+        ->assertCanSeeTableRecords([$failing])
+        ->assertCanNotSeeTableRecords([$paused])
+        ->resetTableFilters()
+        ->filterTable('enabled', false)
+        ->assertCanSeeTableRecords([$paused])
+        ->assertCanNotSeeTableRecords([$failing]);
 });

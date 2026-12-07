@@ -14,6 +14,7 @@ use Capell\SiteMonitor\Actions\BuildSiteMonitorEvidenceAction;
 use Capell\SiteMonitor\Actions\OrderSiteMonitorTimestampsAction;
 use Capell\SiteMonitor\Actions\QueueSiteMonitorTargetCheckAction;
 use Capell\SiteMonitor\Enums\SiteMonitorCheckType;
+use Capell\SiteMonitor\Enums\SiteMonitorState;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorTargets\Pages\CreateSiteMonitorTarget;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorTargets\Pages\EditSiteMonitorTarget;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorTargets\Pages\ListSiteMonitorTargets;
@@ -35,6 +36,8 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
@@ -95,6 +98,12 @@ final class SiteMonitorTargetResource extends Resource
             TextColumn::make('last_checked_at')->label(__('capell-site-monitor::package.fields.last_checked_at'))->dateTime()->sortable(query: fn (Builder $query, string $direction): Builder => OrderSiteMonitorTimestampsAction::run($query, 'last_checked_at', $direction)),
             TextColumn::make('next_check_at')->label(__('capell-site-monitor::package.fields.next_check_at'))->dateTime()->sortable(query: fn (Builder $query, string $direction): Builder => OrderSiteMonitorTimestampsAction::run($query, 'next_check_at', $direction))->toggleable(),
             IconColumn::make('enabled')->label(__('capell-site-monitor::package.fields.enabled'))->boolean()->sortable(),
+        ])->filters([
+            SelectFilter::make('current_state')
+                ->label(__('capell-site-monitor::package.fields.current_state'))
+                ->options(SiteMonitorState::class),
+            TernaryFilter::make('enabled')
+                ->label(__('capell-site-monitor::package.fields.enabled')),
         ])->recordActions([
             self::runNowAction(),
         ]);
