@@ -55,7 +55,7 @@ it('collects certificate observations without returning target URLs', function (
             ->and($flags['target_0_id'])->toBe($target->id)
             ->and($flags['target_0_observation'])->toBe('fresh')
             ->and($flags['target_0_approaching'])->toBeTrue()
-            ->and(json_encode($flags))->not->toContain('secret', 'example.test');
+            ->and(json_encode($flags))->not->toContain('secret')->not->toContain('example.test');
     } finally {
         CarbonImmutable::setTestNow();
     }

@@ -2,7 +2,7 @@
     "name": "capell-app/site-monitor",
     "description": "Monitor public addresses for status, speed, certificate expiry and domain renewal, with an incident log in the Capell admin.",
     "type": "library",
-    "license": "proprietary",
+    "license": "MIT",
     "autoload": {
         "psr-4": {
             "Capell\\SiteMonitor\\": "src/"

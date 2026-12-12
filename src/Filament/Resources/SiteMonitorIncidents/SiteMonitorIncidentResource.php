@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Capell\SiteMonitor\Filament\Resources\SiteMonitorIncidents;
 
 use BackedEnum;
-use Capell\Admin\Enums\NavigationGroupEnum;
 use Capell\Admin\Support\SiteScope;
 use Capell\Core\Facades\CapellCore;
 use Capell\SiteMonitor\Actions\OrderSiteMonitorTimestampsAction;
 use Capell\SiteMonitor\Enums\SiteMonitorIncidentStatus;
+use Capell\SiteMonitor\Filament\Clusters\SiteMonitorCluster;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorIncidents\Pages\EditSiteMonitorIncident;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorIncidents\Pages\ListSiteMonitorIncidents;
 use Capell\SiteMonitor\Models\SiteMonitorIncident;
@@ -30,7 +30,9 @@ use Override;
 
 final class SiteMonitorIncidentResource extends Resource
 {
-    protected static ?string $slug = 'site-monitor/incidents';
+    protected static ?string $cluster = SiteMonitorCluster::class;
+
+    protected static ?string $slug = 'incidents';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedExclamationTriangle;
 
@@ -80,12 +82,6 @@ final class SiteMonitorIncidentResource extends Resource
         return parent::getEloquentQuery()
             ->whereHas('target', static fn (Builder $query): Builder => SiteScope::applyForCurrentActor($query))
             ->with(['target', 'latestRun']);
-    }
-
-    #[Override]
-    public static function getNavigationGroup(): NavigationGroupEnum
-    {
-        return NavigationGroupEnum::Reports;
     }
 
     #[Override]

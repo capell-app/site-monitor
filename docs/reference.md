@@ -45,6 +45,7 @@ Site Monitor is an **Available** Capell package in the **Capell Operations** pro
 
 ### Filament classes
 
+- `SiteMonitorCluster`
 - `SiteMonitorDashboardPage`
 - `EditSiteMonitorIncident`
 - `ListSiteMonitorIncidents`
