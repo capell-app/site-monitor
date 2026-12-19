@@ -27,7 +27,7 @@ return [
         'never_checked' => 'Never checked',
         'overdue' => 'Overdue',
         'fresh' => 'Fresh observation',
-        'policy' => 'Results are previous observations, including paused targets. An enabled target is overdue after two check intervals (one interval of grace). The latest check covers only the most recently observed target.',
+        'policy' => 'Results are previous observations, including paused targets. An enabled target is overdue after two check intervals. The latest check covers only the most recently observed target.',
         'guidance' => 'Check the scheduler and queue workers, then run an enabled target again. Keep independent host monitoring: this application cannot report its own complete outage.',
     ],
     'resources' => [
@@ -93,7 +93,7 @@ return [
     'actions' => [
         'resolve' => 'Resolve manually',
         'reopen' => 'Reopen incident',
-        'manual_transition_help' => 'Record an operator decision with a reason. Manual resolution does not prove recovery or change the last check result. A subsequent failing check may open a new incident; a passing check resolves an open incident automatically.',
+        'manual_transition_help' => 'Record an operator decision with a reason. Resolving manually does not prove recovery or change the last check result. A later failing check may open a new incident; a passing check resolves an open one automatically.',
         'run_due_checks' => 'Run due checks',
         'enable_before_running' => 'Enable this target before running a check.',
         'run_now' => 'Run now',
@@ -110,7 +110,7 @@ return [
         ],
         'flapping' => [
             'subject' => ':name is flapping',
-            'body' => ':name (:url) changed between passing and failing :changes times in its recent checks. Individual outage and recovery alerts are paused until it settles.',
+            'body' => ':name (:url) changed between passing and failing :changes times in recent checks. Outage and recovery alerts are paused until it settles.',
             'next_step' => 'Check the target and its host for an intermittent fault. You will be told once more only if it settles and starts flapping again.',
         ],
         'recovered' => [
