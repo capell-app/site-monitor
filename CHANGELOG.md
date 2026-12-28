@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The overview beneath Site Health is now called Monitoring overview, so it no longer shares its name with the group that holds the targets. The boxes of a target say what they do, for example "Wait for an answer (ms)".
+- A target's language is chosen from a list by name. Before, the form asked for a number, and an unknown one ended in a server error.
+- Sorting incidents by a time no longer reads each incident's target from an incomplete record, which stopped the list on sites that report such reads as errors.
+- Saving a target keeps metadata recorded while its page was open. A save is refused with a message when someone else changed the same entry.
+- A target that has been checked can be saved again on current Filament versions. Its recorded check times are shown read-only and kept.
 - Added alert snoozing: set "Snooze alerts until" on a target and incidents are still opened and recorded but no notification is sent until that time. An incident opened during a snooze also skips its recovery alert.
 - Verified that target timeouts below one second (down to 100ms) reach the HTTP request unrounded, and documented it.
 - Added keyword and latency checks to page targets: a page check fails when the optional expected keyword is missing from the response, or when the response is slower than the optional `max_response_ms` limit (slower than `warning_response_ms` still only warns).

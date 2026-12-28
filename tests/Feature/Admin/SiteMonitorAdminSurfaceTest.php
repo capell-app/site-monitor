@@ -687,3 +687,63 @@ it('filters targets by state and by whether checks are switched on', function ()
         ->assertCanSeeTableRecords([$paused])
         ->assertCanNotSeeTableRecords([$failing]);
 });
+
+it('keeps target details recorded while the page is open and refuses to overwrite the same entry', function (): void {
+    $site = Site::factory()->createOne();
+    $this->actingAs(siteMonitorPolicyActor([
+        siteMonitorPolicyPermission('view_any', 'SiteMonitorTarget'),
+        siteMonitorPolicyPermission('update', 'SiteMonitorTarget'),
+    ], collect([(int) $site->getKey()])));
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $target = siteMonitorResourceTarget((int) $site->getKey());
+    $target->forceFill(['metadata' => ['owner' => 'Support']])->save();
+    $untouched = Livewire::test(EditSiteMonitorTarget::class, ['record' => $target->id]);
+    $edited = Livewire::test(EditSiteMonitorTarget::class, ['record' => $target->id])->set('data.metadata.0.value', 'Operations');
+    // A check runs and another tool adds a note.
+    $target->forceFill(['last_checked_at' => now(), 'metadata' => ['owner' => 'Support', 'note' => 'Moved host']])->save();
+    $recorded = $target->refresh()->metadata;
+    expect($recorded)->toHaveKeys(['owner', 'note', '_timestamp_instants']);
+
+    $untouched->fillForm(['name' => 'Renamed service'])->call('save')->assertHasNoFormErrors();
+    expect($target->refresh()->name)->toBe('Renamed service')->and($target->metadata)->toEqual($recorded);
+
+    $edited->call('save')->assertHasNoFormErrors()
+        ->set('data.metadata.0.value', 'Network')->call('save')->assertHasNoFormErrors();
+    expect($target->refresh()->metadata)->toEqual(array_replace((array) $recorded, ['owner' => 'Network']));
+
+    $untouched->set('data.metadata.0.value', 'Sales')->call('save')->assertHasFormErrors(['metadata'])
+        ->assertSee(__('capell-site-monitor::package.validation.details_changed_elsewhere', ['entries' => 'owner']));
+    expect(data_get($target->refresh()->metadata, 'owner'))->toBe('Network');
+});
+
+it('saves a target that has already been checked and keeps its exact check times', function (): void {
+    $site = Site::factory()->createOne();
+    $this->actingAs(siteMonitorPolicyActor([
+        siteMonitorPolicyPermission('view_any', 'SiteMonitorTarget'),
+        siteMonitorPolicyPermission('update', 'SiteMonitorTarget'),
+    ], collect([(int) $site->getKey()])));
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $target = siteMonitorResourceTarget((int) $site->getKey());
+    $target->forceFill(['last_checked_at' => now(), 'metadata' => ['owner' => 'Support']])->save();
+    $instant = data_get($target->refresh()->metadata, '_timestamp_instants.last_checked_at');
+    throw_unless(is_array($instant) && is_string($instant['utc'] ?? null), LogicException::class);
+
+    $page = Livewire::test(EditSiteMonitorTarget::class, ['record' => $target->id])
+        ->assertSee(__('capell-site-monitor::package.fields.recorded_details'))->assertSee($instant['utc'])
+        ->fillForm(['name' => 'Renamed service'])->call('save')->assertHasNoFormErrors();
+    expect($target->refresh()->name)->toBe('Renamed service')
+        ->and(data_get($target->metadata, '_timestamp_instants.last_checked_at'))->toBe($instant)
+        ->and($page->get('data.metadata'))->toBe([['key' => 'owner', 'value' => 'Support']]);
+
+    $page->set('data.metadata.0.value', 'Operations')->call('save')->assertHasNoFormErrors();
+    expect(data_get($target->refresh()->metadata, 'owner'))->toBe('Operations')
+        ->and(data_get($target->metadata, '_timestamp_instants.last_checked_at'))->toBe($instant);
+});
+
+it('names the boxes of a target for its owner, not for the code', function (): void {
+    $this->actingAs(siteMonitorPolicyActor([siteMonitorPolicyPermission('view_any', 'SiteMonitorTarget'), siteMonitorPolicyPermission('create', 'SiteMonitorTarget')]));
+
+    Livewire::test(CreateSiteMonitorTarget::class)
+        ->assertSee(['Check every (minutes)', 'Wait for an answer (ms)', 'Failures before an incident opens', 'Added by extension'])
+        ->assertDontSee(['Timeout milliseconds', 'Source package', 'Source key']);
+});

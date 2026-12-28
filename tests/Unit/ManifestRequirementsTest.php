@@ -50,7 +50,7 @@ it('declares the implemented package surfaces in capell manifest', function (): 
 
     expect($contributes)->toContain([
         'type' => 'admin-page',
-        'label' => 'Site monitor',
+        'label' => 'Monitoring overview',
         'class' => SiteMonitorDashboardPageContribution::class,
         'pageClass' => SiteMonitorDashboardPage::class,
         'labelKey' => 'capell-site-monitor::package.navigation.dashboard',

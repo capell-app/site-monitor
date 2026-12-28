@@ -37,3 +37,12 @@ it('leaves the Site Health dashboard at /site-monitor and moves only the cluster
     expect($actionsByPath->get($panelPath . '/site-monitor'))->toBe(SiteMonitorDashboardPage::class)
         ->and($actionsByPath->get($panelPath . '/site-monitor/monitoring'))->toBe(SiteMonitorCluster::class);
 });
+
+/*
+ * Bug caught: the overview beneath Site Health and the group with the targets carried the same name, so nobody could tell them apart.
+ */
+it('gives its two menu entries names of their own, in every language', function (string $locale): void {
+    app()->setLocale($locale);
+
+    expect(SiteMonitorDashboardPage::getNavigationLabel())->not->toBe(SiteMonitorCluster::getNavigationLabel());
+})->with(['en', 'de']);

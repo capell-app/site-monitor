@@ -46,7 +46,7 @@
     "contributes": [
         {
             "type": "admin-page",
-            "label": "Site monitor",
+            "label": "Monitoring overview",
             "class": "Capell\\SiteMonitor\\Manifest\\SiteMonitorDashboardPageContribution",
             "pageClass": "Capell\\SiteMonitor\\Filament\\Pages\\SiteMonitorDashboardPage",
             "labelKey": "capell-site-monitor::package.navigation.dashboard"

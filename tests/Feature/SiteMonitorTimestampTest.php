@@ -308,3 +308,15 @@ function timestampMonitorTarget(): SiteMonitorTarget
         'interval_minutes' => 5, 'failure_threshold' => 1, 'enabled' => true, 'current_state' => SiteMonitorState::Passing,
     ]);
 }
+
+it('sorts the incidents list by time while it also reads each incident\'s target', function (): void {
+    $target = timestampMonitorTarget();
+    $first = SiteMonitorIncident::query()->create(['target_id' => $target->getKey(), 'status' => 'open', 'summary' => 'First', 'opened_at' => CarbonImmutable::parse('2026-10-24T10:00:00Z')]);
+    $second = SiteMonitorIncident::query()->create(['target_id' => $target->getKey(), 'status' => 'open', 'summary' => 'Second', 'opened_at' => CarbonImmutable::parse('2026-10-25T10:00:00Z')]);
+    $list = SiteMonitorIncident::query()->with(['target', 'latestRun']);
+
+    $newestFirst = OrderSiteMonitorTimestampsAction::run($list, 'opened_at', 'desc')->get();
+
+    expect($newestFirst->modelKeys())->toBe([$second->getKey(), $first->getKey()])
+        ->and($newestFirst->first()?->target?->name)->toBe('Clock monitor');
+});

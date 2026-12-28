@@ -30,7 +30,8 @@ final class OrderSiteMonitorTimestampsAction
 
         // Resolve mixed storage before pagination, retaining the caller's scopes.
         // SQL wall-time ordering would put an older autumn occurrence first.
-        $records = (clone $query)->reorder()->orderBy($model->getQualifiedKeyName())->get([$model->getQualifiedKeyName(), $column, 'metadata'])
+        // Only the times are read here, so the relations the list shows are left for its own query.
+        $records = (clone $query)->setEagerLoads([])->reorder()->orderBy($model->getQualifiedKeyName())->get([$model->getQualifiedKeyName(), $column, 'metadata'])
             ->sort(static function (Model $left, Model $right) use ($column, $direction): int {
                 $leftInstant = $left->getAttribute($column);
                 $rightInstant = $right->getAttribute($column);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
     'navigation' => [
-        'dashboard' => 'Site monitor',
+        'dashboard' => 'Monitoring overview',
     ],
     'dashboard' => [
         'subheading' => 'Track public URL checks, certificate expiry, domain expiry, and open incidents outside the public render path.',
@@ -39,11 +39,11 @@ return [
         'url' => 'URL',
         'check_type' => 'Check type',
         'enabled' => 'Enabled',
-        'site_id' => 'Site ID',
-        'language_id' => 'Language ID',
-        'interval_minutes' => 'Interval minutes',
-        'timeout_ms' => 'Timeout milliseconds',
-        'failure_threshold' => 'Failure threshold',
+        'site_id' => 'Site',
+        'language_id' => 'Language',
+        'interval_minutes' => 'Check every (minutes)',
+        'timeout_ms' => 'Wait for an answer (ms)',
+        'failure_threshold' => 'Failures before an incident opens',
         'expected_status_minimum' => 'Minimum expected status',
         'expected_status_maximum' => 'Maximum expected status',
         'expected_keyword' => 'Expected keyword',
@@ -51,10 +51,11 @@ return [
         'maintenance_starts_at' => 'Maintenance starts',
         'maintenance_ends_at' => 'Maintenance ends',
         'alerts_snoozed_until' => 'Snooze alerts until',
-        'source_package' => 'Source package',
-        'source_key' => 'Source key',
-        'route_name' => 'Route name',
+        'source_package' => 'Added by extension',
+        'source_key' => 'Name in that extension',
+        'route_name' => 'Route in the code',
         'metadata' => 'Metadata',
+        'recorded_details' => 'Recorded details (read only)',
         'evidence' => 'Monitoring evidence',
         'current_state' => 'Last result',
         'response_ms' => 'Response',
@@ -138,6 +139,7 @@ return [
         ],
     ],
     'validation' => [
+        'details_changed_elsewhere' => 'Not saved: :entries was changed elsewhere after you opened this page. Reload the page to see the current details, then make your change again.',
         'snooze_help' => 'Incidents are still recorded while snoozed, but no alert is sent. Alerts resume after this time.',
         'status_range' => 'Maximum expected status must be at least the minimum expected status.',
         'repair_status_range' => 'Repair the expected HTTP status range in this target before relying on its results.',

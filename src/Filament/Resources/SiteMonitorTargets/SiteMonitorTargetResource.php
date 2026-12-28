@@ -7,6 +7,7 @@ namespace Capell\SiteMonitor\Filament\Resources\SiteMonitorTargets;
 use BackedEnum;
 use Capell\Admin\Support\SiteScope;
 use Capell\Core\Facades\CapellCore;
+use Capell\Core\Models\Language;
 use Capell\Core\Models\Site;
 use Capell\Core\Support\Permissions\SiteAccess;
 use Capell\SiteMonitor\Actions\BuildSiteMonitorEvidenceAction;
@@ -15,6 +16,7 @@ use Capell\SiteMonitor\Actions\QueueSiteMonitorTargetCheckAction;
 use Capell\SiteMonitor\Enums\SiteMonitorCheckType;
 use Capell\SiteMonitor\Enums\SiteMonitorState;
 use Capell\SiteMonitor\Filament\Clusters\SiteMonitorCluster;
+use Capell\SiteMonitor\Filament\Forms\Components\RecordedDetailsKeyValue;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorTargets\Pages\CreateSiteMonitorTarget;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorTargets\Pages\EditSiteMonitorTarget;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorTargets\Pages\ListSiteMonitorTargets;
@@ -23,7 +25,6 @@ use Capell\SiteMonitor\Providers\SiteMonitorServiceProvider;
 use Capell\SiteMonitor\Support\SiteMonitorTimeout;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
-use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -66,7 +67,7 @@ final class SiteMonitorTargetResource extends Resource
                     Select::make('check_type')->label(__('capell-site-monitor::package.fields.check_type'))->options(self::checkTypeOptions())->required()->live(),
                     Toggle::make('enabled')->label(__('capell-site-monitor::package.fields.enabled'))->default(true),
                     Select::make('site_id')->label(__('capell-site-monitor::package.fields.site_id'))->options(self::siteOptions(...))->searchable()->required(fn (): bool => ! SiteAccess::current()->isGlobal()),
-                    TextInput::make('language_id')->label(__('capell-site-monitor::package.fields.language_id'))->numeric(),
+                    Select::make('language_id')->label(__('capell-site-monitor::package.fields.language_id'))->options(static fn (): array => Language::query()->orderBy('name')->pluck('name', 'id')->all())->searchable(),
                     TextInput::make('interval_minutes')->label(__('capell-site-monitor::package.fields.interval_minutes'))->numeric()->required()->minValue(1)->default(self::integerConfig('capell-site-monitor.default_interval_minutes', 5)),
                     TextInput::make('timeout_ms')->label(__('capell-site-monitor::package.fields.timeout_ms'))->numeric()->required()->minValue(SiteMonitorTimeout::MINIMUM_MS)->maxValue(SiteMonitorTimeout::maximumMs())->default(min(self::integerConfig('capell-site-monitor.default_timeout_ms', 5000), SiteMonitorTimeout::maximumMs())),
                     TextInput::make('failure_threshold')->label(__('capell-site-monitor::package.fields.failure_threshold'))->numeric()->required()->minValue(1)->default(self::integerConfig('capell-site-monitor.default_failure_threshold', 2)),
@@ -80,7 +81,7 @@ final class SiteMonitorTargetResource extends Resource
                     TextInput::make('source_package')->label(__('capell-site-monitor::package.fields.source_package'))->maxLength(255),
                     TextInput::make('source_key')->label(__('capell-site-monitor::package.fields.source_key'))->maxLength(255),
                     TextInput::make('route_name')->label(__('capell-site-monitor::package.fields.route_name'))->maxLength(255),
-                    KeyValue::make('metadata')->label(__('capell-site-monitor::package.fields.metadata'))->columnSpanFull(),
+                    RecordedDetailsKeyValue::make('metadata')->label(__('capell-site-monitor::package.fields.metadata'))->columnSpanFull(),
                 ])
                 ->columns(2),
         ]);

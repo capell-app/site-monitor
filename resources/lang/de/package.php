@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 return [
     'navigation' => [
-        'dashboard' => 'Site-Monitor',
+        'dashboard' => 'Überwachungsübersicht',
     ],
     'dashboard' => [
         'subheading' => 'Überwachen Sie öffentliche URL-Prüfungen, Zertifikatsablauf, Domainablauf und offene Vorfälle außerhalb des öffentlichen Rendering-Pfads.',
@@ -39,11 +39,11 @@ return [
         'url' => 'URL',
         'check_type' => 'Prüftyp',
         'enabled' => 'Aktiviert',
-        'site_id' => 'Website-ID',
-        'language_id' => 'Sprach-ID',
-        'interval_minutes' => 'Intervall in Minuten',
-        'timeout_ms' => 'Timeout in Millisekunden',
-        'failure_threshold' => 'Fehlerschwelle',
+        'site_id' => 'Website',
+        'language_id' => 'Sprache',
+        'interval_minutes' => 'Prüfen alle (Minuten)',
+        'timeout_ms' => 'Auf Antwort warten (ms)',
+        'failure_threshold' => 'Fehlschläge, bis ein Vorfall entsteht',
         'expected_status_minimum' => 'Minimal erwarteter Status',
         'expected_status_maximum' => 'Maximal erwarteter Status',
         'expected_keyword' => 'Erwartetes Schlüsselwort',
@@ -51,10 +51,11 @@ return [
         'maintenance_starts_at' => 'Wartung beginnt',
         'maintenance_ends_at' => 'Wartung endet',
         'alerts_snoozed_until' => 'Warnungen zurückstellen bis',
-        'source_package' => 'Quellpaket',
-        'source_key' => 'Quellschlüssel',
-        'route_name' => 'Routenname',
+        'source_package' => 'Hinzugefügt von Erweiterung',
+        'source_key' => 'Name in dieser Erweiterung',
+        'route_name' => 'Route im Code',
         'metadata' => 'Metadaten',
+        'recorded_details' => 'Aufgezeichnete Angaben (schreibgeschützt)',
         'evidence' => 'Überwachungsnachweis',
         'current_state' => 'Letztes Ergebnis',
         'response_ms' => 'Antwortzeit',
@@ -138,6 +139,7 @@ return [
         ],
     ],
     'validation' => [
+        'details_changed_elsewhere' => 'Nicht gespeichert: :entries wurde nach dem Öffnen dieser Seite an anderer Stelle geändert. Laden Sie die Seite neu, um die aktuellen Angaben zu sehen, und nehmen Sie Ihre Änderung dann erneut vor.',
         'snooze_help' => 'Vorfälle werden auch während der Zurückstellung erfasst, es wird jedoch keine Warnung gesendet. Die Warnungen werden nach diesem Zeitpunkt fortgesetzt.',
         'status_range' => 'Der maximal erwartete Status muss mindestens so hoch sein wie der minimal erwartete Status.',
         'repair_status_range' => 'Korrigieren Sie den erwarteten HTTP-Statusbereich in diesem Ziel, bevor Sie sich auf dessen Ergebnisse verlassen.',
