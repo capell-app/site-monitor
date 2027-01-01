@@ -37,6 +37,23 @@ it('prunes old monitor runs while preserving latest and incident-linked evidence
         ->and(SiteMonitorRun::query()->whereKey($latestRun->getKey())->exists())->toBeTrue();
 });
 
+/** Bug caught: the scheduler reading every stored result back, every minute, to find the few old ones. */
+it('does not read recent results while looking for old ones', function (): void {
+    $target = pruneSiteMonitorTarget();
+    $old = pruneSiteMonitorRun($target, CarbonImmutable::now()->subDays(60));
+    $recent = pruneSiteMonitorRun($target, CarbonImmutable::now()->subDays(2));
+    pruneSiteMonitorRun($target, CarbonImmutable::now()->subMinute());
+
+    $read = [];
+    SiteMonitorRun::retrieved(static function (SiteMonitorRun $run) use (&$read): void {
+        $read[] = $run->getKey();
+    });
+
+    expect(PruneSiteMonitorRunsAction::run(retentionDays: 30))->toBe(1)
+        ->and($read)->toContain($old->getKey())
+        ->and($read)->not->toContain($recent->getKey());
+});
+
 function pruneSiteMonitorTarget(): SiteMonitorTarget
 {
     return SiteMonitorTarget::query()->create([

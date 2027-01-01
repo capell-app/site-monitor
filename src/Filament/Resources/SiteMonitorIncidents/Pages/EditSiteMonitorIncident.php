@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Capell\SiteMonitor\Filament\Resources\SiteMonitorIncidents\Pages;
 
+use Capell\Admin\Filament\Concerns\KeepsTypedWork;
 use Capell\SiteMonitor\Actions\TransitionSiteMonitorIncidentAction;
 use Capell\SiteMonitor\Enums\SiteMonitorIncidentStatus;
 use Capell\SiteMonitor\Filament\Resources\SiteMonitorIncidents\SiteMonitorIncidentResource;
@@ -16,6 +17,8 @@ use Override;
 
 final class EditSiteMonitorIncident extends EditRecord
 {
+    use KeepsTypedWork;
+
     protected static string $resource = SiteMonitorIncidentResource::class;
 
     /** @return list<Action> */

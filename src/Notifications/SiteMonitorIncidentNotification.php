@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Capell\SiteMonitor\Notifications;
 
+use Capell\SiteMonitor\Actions\DescribeSiteMonitorFailureAction;
 use Capell\SiteMonitor\Data\SiteMonitorIncidentAlertData;
 use Capell\SiteMonitor\Data\SiteMonitorSlackMessageData;
+use Capell\SiteMonitor\Enums\SiteMonitorCheckType;
 use Capell\SiteMonitor\Notifications\Channels\SiteMonitorSlackChannel;
 use Capell\SiteMonitor\Notifications\Channels\SiteMonitorWebhookChannel;
+use Carbon\CarbonImmutable;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -38,8 +41,7 @@ final class SiteMonitorIncidentNotification extends Notification
             'url' => $this->alert->targetUrl,
             'failures' => $this->alert->failureCount,
             'changes' => $this->alert->failureCount,
-            'status' => $this->alert->statusCode === null ? '-' : (string) $this->alert->statusCode,
-            'error' => $this->alert->errorType ?? '-',
+            'reason' => DescribeSiteMonitorFailureAction::run($this->alert->errorType, $this->alert->statusCode) ?? '-',
         ];
 
         if ($this->alert->event === SiteMonitorIncidentAlertData::EVENT_FLAPPING) {
@@ -47,6 +49,16 @@ final class SiteMonitorIncidentNotification extends Notification
                 ->subject((string) __('capell-site-monitor::package.alerts.flapping.subject', $replace))
                 ->line((string) __('capell-site-monitor::package.alerts.flapping.body', $replace))
                 ->line((string) __('capell-site-monitor::package.alerts.flapping.next_step'));
+        }
+
+        if ($this->alert->event === SiteMonitorIncidentAlertData::EVENT_EXPIRES_SOON) {
+            $replace['date'] = $this->alert->expiresAt === null ? '-' : CarbonImmutable::parse($this->alert->expiresAt)->settings(['locale' => app()->getLocale()])->isoFormat('LL');
+            $body = $this->alert->checkType === SiteMonitorCheckType::SslCertificate->value ? 'certificate' : 'domain';
+
+            return (new MailMessage)
+                ->subject((string) __('capell-site-monitor::package.alerts.expires_soon.subject', $replace))
+                ->line((string) __('capell-site-monitor::package.alerts.expires_soon.' . $body, $replace))
+                ->line((string) __('capell-site-monitor::package.alerts.expires_soon.next_step'));
         }
 
         if ($this->alert->event === SiteMonitorIncidentAlertData::EVENT_RESOLVED) {

@@ -53,6 +53,7 @@ final class RecordSiteMonitorRunAction
             }
 
             ReconcileSiteMonitorIncidentAction::run($target->refresh(), $run);
+            AnnounceSiteMonitorExpiryAction::run($target, $run);
 
             return $run;
         });

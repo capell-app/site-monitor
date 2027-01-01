@@ -7,6 +7,7 @@ namespace Capell\SiteMonitor\Filament\Resources\SiteMonitorIncidents;
 use BackedEnum;
 use Capell\Admin\Support\SiteScope;
 use Capell\Core\Facades\CapellCore;
+use Capell\SiteMonitor\Actions\DescribeSiteMonitorFailureAction;
 use Capell\SiteMonitor\Actions\OrderSiteMonitorTimestampsAction;
 use Capell\SiteMonitor\Enums\SiteMonitorIncidentStatus;
 use Capell\SiteMonitor\Filament\Clusters\SiteMonitorCluster;
@@ -59,15 +60,15 @@ final class SiteMonitorIncidentResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->columns([
-            TextColumn::make('target.name')->label(__('capell-site-monitor::package.fields.target'))->searchable()->sortable(),
+            TextColumn::make('target.name')->label(__('capell-site-monitor::package.fields.target'))->searchable()->sortable()->limit(40)->tooltip(fn (SiteMonitorIncident $record): ?string => $record->target?->name),
             TextColumn::make('status')->label(__('capell-site-monitor::package.fields.status'))->badge()->sortable(),
             TextColumn::make('severity')->label(__('capell-site-monitor::package.fields.severity'))->badge()->sortable(),
-            TextColumn::make('summary')->label(__('capell-site-monitor::package.fields.summary'))->searchable()->limit(80),
+            TextColumn::make('summary')->label(__('capell-site-monitor::package.fields.summary'))->searchable()->limit(60)->description(fn (SiteMonitorIncident $record): ?string => self::reason($record)),
             TextColumn::make('failure_count')->label(__('capell-site-monitor::package.fields.failure_count'))->numeric()->sortable(),
             TextColumn::make('opened_at')->label(__('capell-site-monitor::package.fields.opened_at'))->dateTime()->sortable(query: fn (Builder $query, string $direction): Builder => OrderSiteMonitorTimestampsAction::run($query, 'opened_at', $direction)),
             TextColumn::make('last_failure_at')->label(__('capell-site-monitor::package.fields.last_failure_at'))->dateTime()->sortable(query: fn (Builder $query, string $direction): Builder => OrderSiteMonitorTimestampsAction::run($query, 'last_failure_at', $direction))->toggleable(),
             TextColumn::make('resolved_at')->label(__('capell-site-monitor::package.fields.resolved_at'))->dateTime()->sortable(query: fn (Builder $query, string $direction): Builder => OrderSiteMonitorTimestampsAction::run($query, 'resolved_at', $direction))->toggleable(),
-        ]);
+        ])->defaultSort('id', 'desc');
     }
 
     #[Override]
@@ -137,5 +138,14 @@ final class SiteMonitorIncidentResource extends Resource
         return collect(SiteMonitorIncidentStatus::cases())
             ->mapWithKeys(static fn (SiteMonitorIncidentStatus $status): array => [$status->value => $status->getLabel()])
             ->all();
+    }
+
+    /** Read from the incident itself, so the reason still stands there once the target passes again. */
+    private static function reason(SiteMonitorIncident $incident): ?string
+    {
+        $errorType = $incident->metadata['last_error_type'] ?? null;
+        $statusCode = $incident->metadata['last_status_code'] ?? null;
+
+        return DescribeSiteMonitorFailureAction::run(is_string($errorType) ? $errorType : null, is_int($statusCode) ? $statusCode : null);
     }
 }

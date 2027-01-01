@@ -5,11 +5,11 @@
         "default": {
             "source": {
                 "ref": "HEAD",
-                "commit": "75f77f656c7d4f30a0aef4717e05679946cd79bd",
+                "commit": "fcc3c1270724e560e84d89fabc751a5d8af2950d",
                 "providers": {
                     "Providers/AdminServiceProvider.php": "cd143ccab7f9fd4ef003451ec021731df7d29e3808c280d4ad75a7405f1f5564",
                     "Providers/MigrationMetadataServiceProvider.php": "93b8c09552a9c81ac9edfbd15aacedc8b5e7a27e900272f51fb8fc6137f68160",
-                    "Providers/SiteMonitorServiceProvider.php": "5f8b82ddcf5d199b84a103582ad923bc7eb2920c5155025a5b32bfc35bca3251"
+                    "Providers/SiteMonitorServiceProvider.php": "39548956e96cf7dd33554fb75e4eb56f516a1441f15a996593fec26b662af2a5"
                 },
                 "configure": null
             },
@@ -138,6 +138,7 @@
                         "run_retention_days": 30,
                         "schedule_enabled": true,
                         "site_discovery_auto_targets_enabled": false,
+                        "ssl_expiry_alert_days": 14,
                         "ssl_expiry_warning_days": 30,
                         "warning_response_ms": 1500
                     }
@@ -182,6 +183,7 @@
                     "capell-site-monitor.run_retention_days",
                     "capell-site-monitor.schedule_enabled",
                     "capell-site-monitor.site_discovery_auto_targets_enabled",
+                    "capell-site-monitor.ssl_expiry_alert_days",
                     "capell-site-monitor.ssl_expiry_warning_days",
                     "capell-site-monitor.warning_response_ms"
                 ],
@@ -197,6 +199,9 @@
                         "Capell\\SiteMonitor\\Listeners\\SendSiteMonitorIncidentAlertListener"
                     ],
                     "Capell\\SiteMonitor\\Events\\SiteMonitorIncidentResolved": [
+                        "Capell\\SiteMonitor\\Listeners\\SendSiteMonitorIncidentAlertListener"
+                    ],
+                    "Capell\\SiteMonitor\\Events\\SiteMonitorTargetExpiresSoon": [
                         "Capell\\SiteMonitor\\Listeners\\SendSiteMonitorIncidentAlertListener"
                     ],
                     "Capell\\SiteMonitor\\Events\\SiteMonitorTargetFlapping": [
@@ -543,6 +548,7 @@
                         "run_retention_days": 30,
                         "schedule_enabled": true,
                         "site_discovery_auto_targets_enabled": false,
+                        "ssl_expiry_alert_days": 14,
                         "ssl_expiry_warning_days": 30,
                         "warning_response_ms": 1500
                     }
@@ -587,6 +593,7 @@
                     "capell-site-monitor.run_retention_days",
                     "capell-site-monitor.schedule_enabled",
                     "capell-site-monitor.site_discovery_auto_targets_enabled",
+                    "capell-site-monitor.ssl_expiry_alert_days",
                     "capell-site-monitor.ssl_expiry_warning_days",
                     "capell-site-monitor.warning_response_ms"
                 ],

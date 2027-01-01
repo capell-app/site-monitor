@@ -11,6 +11,7 @@ use Capell\SiteMonitor\Actions\GuardSiteMonitorOutboundUrlAction;
 use Capell\SiteMonitor\Actions\ResolveRdapEndpointAction;
 use Capell\SiteMonitor\Contracts\SiteMonitorDomainExpiryClient;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\Response;
 use Override;
 use Throwable;
 
@@ -23,42 +24,16 @@ final class RdapDomainExpiryClient implements SiteMonitorDomainExpiryClient
     public function expiresAt(string $domain): ?CarbonImmutable
     {
         $domain = strtolower(trim($domain));
+        $response = $domain === '' ? null : $this->lookUp($domain);
 
-        if ($domain === '') {
-            return null;
+        // A registry holds example.com, not www.example.com or shop.example.com. When it does not know the name,
+        // ask for the one it belongs to, down to two labels.
+        while ($response instanceof Response && $response->notFound() && substr_count($domain, '.') > 1) {
+            $domain = substr($domain, (int) strpos($domain, '.') + 1);
+            $response = $this->lookUp($domain);
         }
 
-        $url = ResolveRdapEndpointAction::run($domain);
-
-        if (! is_string($url)) {
-            return null;
-        }
-
-        try {
-            GuardSiteMonitorOutboundUrlAction::run($url);
-            $timeoutSeconds = max(1, (int) ceil($this->integerConfig('capell-site-monitor.rdap_timeout_ms', 5000) / 1000));
-            $port = parse_url($url, PHP_URL_PORT);
-
-            // An RDAP domain lookup is an idempotent read of registry data, and its
-            // result does not feed the up/down verdict, so retrying is safe here.
-            $response = OutboundHttpRetry::fromConfig('capell-site-monitor.rdap')
-                ->apply(
-                    // Core resolves the registry host, refuses non-public addresses,
-                    // pins the connection and follows no redirects.
-                    OutboundHttp::guarded(new OutboundHttpPolicy(
-                        schemes: ['https', 'http'],
-                        ports: [is_int($port) ? $port : (strtolower((string) parse_url($url, PHP_URL_SCHEME)) === 'http' ? 80 : 443)],
-                        maxBytes: self::MAX_RESPONSE_BYTES,
-                        connectTimeoutSeconds: $timeoutSeconds,
-                        timeoutSeconds: $timeoutSeconds,
-                    ))->acceptJson(),
-                )
-                ->get($url);
-        } catch (Throwable) {
-            return null;
-        }
-
-        if (! $response->successful()) {
+        if (! $response instanceof Response || ! $response->successful()) {
             return null;
         }
 
@@ -84,6 +59,39 @@ final class RdapDomainExpiryClient implements SiteMonitorDomainExpiryClient
         }
 
         return null;
+    }
+
+    /** Null when no registry is configured for the name, or it could not be reached. */
+    private function lookUp(string $domain): ?Response
+    {
+        $url = ResolveRdapEndpointAction::run($domain);
+
+        if (! is_string($url)) {
+            return null;
+        }
+
+        try {
+            GuardSiteMonitorOutboundUrlAction::run($url);
+            $timeoutSeconds = max(1, (int) ceil($this->integerConfig('capell-site-monitor.rdap_timeout_ms', 5000) / 1000));
+            $port = parse_url($url, PHP_URL_PORT);
+
+            // An RDAP domain lookup is an idempotent read of registry data, so retrying is safe here.
+            return OutboundHttpRetry::fromConfig('capell-site-monitor.rdap')
+                ->apply(
+                    // Core resolves the registry host, refuses non-public addresses,
+                    // pins the connection and follows no redirects.
+                    OutboundHttp::guarded(new OutboundHttpPolicy(
+                        schemes: ['https', 'http'],
+                        ports: [is_int($port) ? $port : (strtolower((string) parse_url($url, PHP_URL_SCHEME)) === 'http' ? 80 : 443)],
+                        maxBytes: self::MAX_RESPONSE_BYTES,
+                        connectTimeoutSeconds: $timeoutSeconds,
+                        timeoutSeconds: $timeoutSeconds,
+                    ))->acceptJson(),
+                )
+                ->get($url);
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     private function integerConfig(string $key, int $default): int

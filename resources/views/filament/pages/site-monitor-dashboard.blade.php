@@ -7,6 +7,7 @@
             __('capell-site-monitor::package.dashboard.passing_targets') => \Illuminate\Support\Number::format($dashboard->passingTargets, precision: 0, locale: app()->getLocale()),
             __('capell-site-monitor::package.dashboard.warning_targets') => \Illuminate\Support\Number::format($dashboard->warningTargets, precision: 0, locale: app()->getLocale()),
             __('capell-site-monitor::package.dashboard.failing_targets') => \Illuminate\Support\Number::format($dashboard->failingTargets, precision: 0, locale: app()->getLocale()),
+            __('capell-site-monitor::package.dashboard.unknown_targets') => \Illuminate\Support\Number::format($dashboard->unknownTargets, precision: 0, locale: app()->getLocale()),
             __('capell-site-monitor::package.dashboard.overdue_targets') => \Illuminate\Support\Number::format($dashboard->overdueTargets, precision: 0, locale: app()->getLocale()),
             __('capell-site-monitor::package.dashboard.never_checked_targets') => \Illuminate\Support\Number::format($dashboard->neverCheckedTargets, precision: 0, locale: app()->getLocale()),
             __('capell-site-monitor::package.dashboard.open_incidents') => \Illuminate\Support\Number::format($dashboard->openIncidents, precision: 0, locale: app()->getLocale()),

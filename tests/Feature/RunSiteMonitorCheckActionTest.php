@@ -82,7 +82,8 @@ it('warns when domain expiry is inside the warning window', function (): void {
         ->and($result->errorType)->toBe('expires_soon');
 });
 
-it('reports unsupported domain expiry suffixes before invoking RDAP clients', function (): void {
+/** Bug caught: a domain ending without a registry address was mailed as a site that is down. */
+it('does not know the renewal date of a domain ending without a configured registry', function (): void {
     config()->set('capell-site-monitor.rdap_endpoints', [
         'net' => 'https://rdap.verisign.com/net/v1/domain/{domain}',
     ]);
@@ -94,8 +95,21 @@ it('reports unsupported domain expiry suffixes before invoking RDAP clients', fu
         overrides: ['url' => 'https://example.com'],
     ));
 
-    expect($result->state)->toBe(SiteMonitorState::Failing)
+    expect($result->state)->toBe(SiteMonitorState::Unknown)
         ->and($result->errorType)->toBe('domain_expiry_tld_unsupported');
+});
+
+it('does not know the renewal date when the registry gives none', function (): void {
+    config()->set('capell-site-monitor.rdap_endpoints', ['com' => 'https://rdap.verisign.com/com/v1/domain/{domain}']);
+    app()->instance(SiteMonitorDomainExpiryClient::class, new FakeSiteMonitorDomainExpiryClient(null));
+
+    $result = RunSiteMonitorCheckAction::run(siteMonitorTarget(
+        checkType: SiteMonitorCheckType::DomainExpiry,
+        overrides: ['url' => 'https://example.com'],
+    ));
+
+    expect($result->state)->toBe(SiteMonitorState::Unknown)
+        ->and($result->errorType)->toBe('domain_expiry_unavailable');
 });
 
 it('resolves multi-label RDAP suffixes before generic top-level suffixes', function (): void {
@@ -120,6 +134,23 @@ it('resolves multi-label RDAP suffixes before generic top-level suffixes', funct
 
     expect($expiresAt?->toIso8601String())->toBe('2027-04-20T12:00:00+00:00');
 });
+
+/** Bug caught: a domain check on a www address always failed and mailed that a healthy site was down. */
+it('finds the renewal date of the domain a www address belongs to', function (string $host, string $domain): void {
+    Http::preventStrayRequests();
+    Http::fake(static fn (Request $request): PromiseInterface => $request->url() === 'https://93.184.216.34/domain/' . $domain
+        ? Http::response(['events' => [['eventAction' => 'expiration', 'eventDate' => '2030-05-01T00:00:00Z']]])
+        : Http::response(['errorCode' => 404], 404));
+    config()->set('capell-site-monitor.rdap_endpoints', [
+        'com' => 'https://93.184.216.34/domain/{domain}',
+        'co.uk' => 'https://93.184.216.34/domain/{domain}',
+    ]);
+
+    expect((new RdapDomainExpiryClient)->expiresAt($host)?->toDateString())->toBe('2030-05-01');
+})->with([
+    'www' => ['www.example.com', 'example.com'],
+    'deeper name' => ['shop.example.co.uk', 'example.co.uk'],
+]);
 
 it('retries temporarily unavailable RDAP lookups', function (): void {
     Http::preventStrayRequests();
@@ -250,10 +281,10 @@ function siteMonitorSplitResolution(array $coreAnswers): void
             return ['93.184.216.34'];
         }
     });
-    app()->instance(ResolvesHostAddresses::class, new class($coreAnswers) implements ResolvesHostAddresses
+    app()->instance(ResolvesHostAddresses::class, new readonly class($coreAnswers) implements ResolvesHostAddresses
     {
         /** @param array<string, list<string>> $answers */
-        public function __construct(private readonly array $answers) {}
+        public function __construct(private array $answers) {}
 
         public function resolve(string $host): array
         {

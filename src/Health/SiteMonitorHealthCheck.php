@@ -12,6 +12,7 @@ use Capell\SiteMonitor\Enums\SiteMonitorIncidentStatus;
 use Capell\SiteMonitor\Models\SiteMonitorIncident;
 use Capell\SiteMonitor\Models\SiteMonitorTarget;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
@@ -37,22 +38,17 @@ final class SiteMonitorHealthCheck implements ChecksExtensionHealth
     public static function runDiagnostics(?string $key = null): Collection
     {
         $check = new self;
-        $assertions = collect([
-            self::STORAGE_KEY => $check->storageCheck(),
-            self::COMMAND_KEY => $check->commandCheck(),
-            self::TARGET_FRESHNESS_KEY => $check->targetFreshnessCheck(),
-            self::INCIDENTS_KEY => $check->openIncidentsCheck(),
-        ]);
+        // Asked for one check, only that one is run: Site health asks for each in turn.
+        $assertions = [
+            self::STORAGE_KEY => $check->storageCheck(...),
+            self::COMMAND_KEY => $check->commandCheck(...),
+            self::TARGET_FRESHNESS_KEY => $check->targetFreshnessCheck(...),
+            self::INCIDENTS_KEY => $check->openIncidentsCheck(...),
+        ];
 
-        if ($key === null) {
-            return $assertions->values();
-        }
-
-        $assertion = $assertions->get($key);
-
-        return $assertion instanceof DoctorCheckResultData
-            ? collect([$assertion])
-            : collect();
+        return collect($key === null ? array_values($assertions) : array_filter([$assertions[$key] ?? null]))
+            ->map(static fn (Closure $assertion): DoctorCheckResultData => $assertion())
+            ->values();
     }
 
     public static function passed(): bool

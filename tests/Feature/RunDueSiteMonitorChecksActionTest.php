@@ -101,6 +101,29 @@ it('refuses a direct queue request after a target was disabled elsewhere', funct
     Queue::assertNothingPushed();
 });
 
+/** Bug caught: checks that piled up while the worker was away ran seconds apart and counted as failures in a row. */
+it('makes one check for all that waited in the queue while the worker was away', function (): void {
+    Queue::fake();
+    app()->instance(SiteMonitorHttpClient::class, new FakeSiteMonitorHttpClient(new SiteMonitorCheckResultData(SiteMonitorState::Failing, 503, 25, null, 'unexpected_status_code', null)));
+    $target = createDueSiteMonitorTarget();
+    $waiting = [];
+    foreach ([30, 20, 10] as $minutesAgo) {
+        $this->travelTo(CarbonImmutable::now()->subMinutes($minutesAgo), static function () use (&$waiting, $target): void {
+            $waiting[] = new RunSiteMonitorTargetJob($target->id);
+        });
+    }
+
+    foreach ($waiting as $job) {
+        $job->handle();
+    }
+
+    expect($target->runs()->count())->toBe(1);
+
+    $this->travelTo(CarbonImmutable::now()->addMinutes(5));
+    new RunSiteMonitorTargetJob($target->id)->handle();
+    expect($target->runs()->count())->toBe(2);
+});
+
 it('records an enabled queued check and ignores one disabled before worker execution', function (): void {
     Queue::fake();
     app()->instance(SiteMonitorHttpClient::class, new FakeSiteMonitorHttpClient(new SiteMonitorCheckResultData(SiteMonitorState::Passing, 200, 25, null, null, null)));

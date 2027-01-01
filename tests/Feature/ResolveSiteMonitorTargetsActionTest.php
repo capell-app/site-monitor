@@ -8,7 +8,9 @@ use Capell\DiscoveryFoundation\Contracts\PublicUrlContributor;
 use Capell\DiscoveryFoundation\Data\PublicUrlData;
 use Capell\SiteMonitor\Actions\ResolveSiteMonitorTargetsAction;
 use Capell\SiteMonitor\Enums\SiteMonitorCheckType;
+use Capell\SiteMonitor\Enums\SiteMonitorIncidentStatus;
 use Capell\SiteMonitor\Enums\SiteMonitorState;
+use Capell\SiteMonitor\Models\SiteMonitorIncident;
 use Capell\SiteMonitor\Models\SiteMonitorTarget;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -58,6 +60,50 @@ it('preserves operator settings and health state when discovered targets are ref
         ->and($target->expected_status_maximum)->toBe(204);
 });
 
+/** Bug caught: a deleted or renamed page kept its target, which then reported the old address as down. */
+it('stops checking a discovered address that is no longer listed and starts again when it returns', function (): void {
+    config()->set('capell-site-monitor.site_discovery_auto_targets_enabled', true);
+    $page = static fn (string $url): PublicUrlData => new PublicUrlData(
+        canonicalUrl: $url,
+        sourcePackage: 'capell-app/site-discovery',
+        site: (new Site)->forceFill(['id' => 10, 'status' => true]),
+        language: (new Language)->forceFill(['id' => 1, 'status' => true]),
+        title: $url,
+    );
+    /** @var Collection<int, PublicUrlData> $pages */
+    $pages = collect([$page('https://example.com'), $page('https://example.com/old')]);
+    app()->instance('site-monitor-test-contributor', new readonly class($pages) implements PublicUrlContributor
+    {
+        /** @param Collection<int, PublicUrlData> $pages */
+        public function __construct(private Collection $pages) {}
+
+        public function publicUrls(): Collection
+        {
+            return collect($this->pages->all());
+        }
+    });
+    app()->tag('site-monitor-test-contributor', PublicUrlContributor::TAG);
+
+    $ownTarget = createResolvableSiteMonitorTarget(['url' => 'https://example.com/entered-by-hand']);
+    ResolveSiteMonitorTargetsAction::run();
+    $old = SiteMonitorTarget::query()->where('url', 'https://example.com/old')->sole();
+    $incident = SiteMonitorIncident::query()->create(['target_id' => $old->id, 'status' => SiteMonitorIncidentStatus::Open, 'summary' => 'Old address', 'opened_at' => now()]);
+
+    $pages->pop();
+    ResolveSiteMonitorTargetsAction::run();
+
+    expect($old->refresh()->enabled)->toBeFalse()
+        ->and($incident->refresh()->status)->toBe(SiteMonitorIncidentStatus::Resolved)
+        ->and(SiteMonitorTarget::query()->where('url', 'https://example.com')->sole()->enabled)->toBeTrue()
+        ->and($ownTarget->refresh()->enabled)->toBeTrue();
+
+    $pages->push($page('https://example.com/old'));
+    ResolveSiteMonitorTargetsAction::run();
+
+    expect($old->refresh()->enabled)->toBeTrue()
+        ->and(SiteMonitorTarget::query()->count())->toBe(3);
+});
+
 it('returns enabled targets whose next check is due', function (): void {
     $dueTarget = createResolvableSiteMonitorTarget(['next_check_at' => CarbonImmutable::now()->subMinute()]);
 
@@ -71,13 +117,26 @@ it('returns enabled targets whose next check is due', function (): void {
 });
 
 it('can limit due targets by site and target id', function (): void {
-    $matchingTarget = createResolvableSiteMonitorTarget(['site_id' => 10, 'next_check_at' => null]);
-    createResolvableSiteMonitorTarget(['site_id' => 20, 'next_check_at' => null]);
+    $siteId = (int) Site::factory()->createOne()->getKey();
+    $matchingTarget = createResolvableSiteMonitorTarget(['site_id' => $siteId, 'next_check_at' => null]);
+    createResolvableSiteMonitorTarget(['site_id' => (int) Site::factory()->createOne()->getKey(), 'next_check_at' => null]);
 
-    $targets = ResolveSiteMonitorTargetsAction::run(siteId: 10, targetId: $matchingTarget->id);
+    $targets = ResolveSiteMonitorTargetsAction::run(siteId: $siteId, targetId: $matchingTarget->id);
 
     expect($targets)->toHaveCount(1)
         ->and($targets->firstOrFail()->is($matchingTarget))->toBeTrue();
+});
+
+it('stops checking a site while it is deleted', function (): void {
+    // Catches: "site down" alerts about a site somebody took away on purpose.
+    $site = Site::factory()->createOne();
+    $target = createResolvableSiteMonitorTarget(['site_id' => (int) $site->getKey(), 'next_check_at' => null]);
+
+    expect(ResolveSiteMonitorTargetsAction::run()->pluck('id')->all())->toBe([$target->id]);
+
+    $site->delete();
+
+    expect(ResolveSiteMonitorTargetsAction::run())->toBeEmpty();
 });
 
 /**

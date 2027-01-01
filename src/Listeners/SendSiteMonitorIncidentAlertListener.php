@@ -8,6 +8,7 @@ use Capell\SiteMonitor\Data\SiteMonitorIncidentAlertData;
 use Capell\SiteMonitor\Enums\SiteMonitorAlertChannel;
 use Capell\SiteMonitor\Events\SiteMonitorIncidentOpened;
 use Capell\SiteMonitor\Events\SiteMonitorIncidentResolved;
+use Capell\SiteMonitor\Events\SiteMonitorTargetExpiresSoon;
 use Capell\SiteMonitor\Events\SiteMonitorTargetFlapping;
 use Capell\SiteMonitor\Jobs\DeliverSiteMonitorIncidentAlertJob;
 use Illuminate\Queue\FailoverQueue;
@@ -20,7 +21,7 @@ use Throwable;
 
 final class SendSiteMonitorIncidentAlertListener
 {
-    public function handle(SiteMonitorIncidentOpened|SiteMonitorIncidentResolved|SiteMonitorTargetFlapping $event): void
+    public function handle(SiteMonitorIncidentOpened|SiteMonitorIncidentResolved|SiteMonitorTargetFlapping|SiteMonitorTargetExpiresSoon $event): void
     {
         $recovered = $event instanceof SiteMonitorIncidentResolved;
 
@@ -59,9 +60,11 @@ final class SendSiteMonitorIncidentAlertListener
             return;
         }
 
-        $alert = $event instanceof SiteMonitorTargetFlapping
-            ? SiteMonitorIncidentAlertData::fromFlapping($event->target, $event->run, $event->changes)
-            : SiteMonitorIncidentAlertData::fromIncident($event->incident, $event->target, $event->run, $recovered);
+        $alert = match (true) {
+            $event instanceof SiteMonitorTargetFlapping => SiteMonitorIncidentAlertData::fromFlapping($event->target, $event->run, $event->changes),
+            $event instanceof SiteMonitorTargetExpiresSoon => SiteMonitorIncidentAlertData::fromExpiry($event->target, $event->run),
+            default => SiteMonitorIncidentAlertData::fromIncident($event->incident, $event->target, $event->run, $recovered),
+        };
 
         foreach ($channels as $channel) {
             try {

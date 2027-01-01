@@ -112,7 +112,8 @@
                 "2026_06_13_000003_create_site_monitor_incidents_table",
                 "2026_10_04_000001_remove_implicit_timestamp_updates_from_site_monitor",
                 "2026_11_20_000001_add_checks_windows_and_flapping_to_site_monitor_targets",
-                "2026_11_20_000002_add_alert_snooze_to_site_monitor_targets"
+                "2026_11_20_000002_add_alert_snooze_to_site_monitor_targets",
+                "2026_12_30_000010_index_the_columns_site_monitor_looks_up"
             ]
         }
     ],

@@ -176,7 +176,7 @@ final class RunSiteMonitorCheckAction
         }
 
         if (! is_string(ResolveRdapEndpointAction::run($host))) {
-            return $this->expiryFailure(
+            return $this->expiryNotKnown(
                 'domain_expiry_tld_unsupported',
                 sprintf('Domain expiry RDAP is not configured for "%s".', $host),
             );
@@ -185,7 +185,7 @@ final class RunSiteMonitorCheckAction
         $expiresAt = resolve(SiteMonitorDomainExpiryClient::class)->expiresAt($host);
 
         if (! $expiresAt instanceof CarbonImmutable) {
-            return $this->expiryFailure('domain_expiry_unavailable', 'Domain expiry could not be resolved.');
+            return $this->expiryNotKnown('domain_expiry_unavailable', 'Domain expiry could not be resolved.');
         }
 
         return $this->expiryResult($expiresAt, $this->integerConfig('capell-site-monitor.domain_expiry_warning_days', 45));
@@ -230,6 +230,19 @@ final class RunSiteMonitorCheckAction
     private function timeoutFailure(): SiteMonitorCheckResultData
     {
         return $this->expiryFailure('timeout', 'The site monitor network deadline was exceeded.');
+    }
+
+    /** A registry that gives no date says nothing about the site, so this is never reported as an outage. */
+    private function expiryNotKnown(string $type, string $message): SiteMonitorCheckResultData
+    {
+        return new SiteMonitorCheckResultData(
+            state: SiteMonitorState::Unknown,
+            statusCode: null,
+            responseMs: null,
+            expiresAt: null,
+            errorType: $type,
+            errorMessage: $message,
+        );
     }
 
     private function expiryFailure(string $type, string $message): SiteMonitorCheckResultData

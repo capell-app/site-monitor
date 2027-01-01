@@ -7,6 +7,7 @@ require_once __DIR__ . '/../Support/SiteMonitorAlertQueue.php';
 use Capell\Core\Contracts\Security\ResolvesHostAddresses;
 use Capell\SiteMonitor\Actions\RecordSiteMonitorRunAction;
 use Capell\SiteMonitor\Data\SiteMonitorCheckResultData;
+use Capell\SiteMonitor\Data\SiteMonitorIncidentAlertData;
 use Capell\SiteMonitor\Enums\SiteMonitorCheckType;
 use Capell\SiteMonitor\Enums\SiteMonitorState;
 use Capell\SiteMonitor\Exceptions\SiteMonitorHttpAlertDeliveryException;
@@ -15,6 +16,7 @@ use Capell\SiteMonitor\Notifications\Channels\SiteMonitorSlackChannel;
 use Capell\SiteMonitor\Notifications\Channels\SiteMonitorWebhookChannel;
 use Capell\SiteMonitor\Notifications\SiteMonitorIncidentNotification;
 use Capell\SiteMonitor\Support\SiteMonitorAlertHttpFactory;
+use Carbon\CarbonImmutable;
 use Composer\Semver\Semver;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Contracts\Mail\Factory as MailFactory;
@@ -97,6 +99,119 @@ it('emails the configured addresses about the failing site when an incident open
     Notification::assertSentOnDemandTimes(SiteMonitorIncidentNotification::class, 2);
 });
 
+/** Bug caught: the mail gave the owner a code such as "domain_expiry_unavailable" as the only reason. */
+it('mails the reason in words for every way a check can fail', function (string $code): void {
+    Notification::fake();
+    config()->set('capell-site-monitor.alerts.mail_to', 'ops@example.com');
+
+    RecordSiteMonitorRunAction::run(alertTarget('Shopfront'), new SiteMonitorCheckResultData(
+        state: SiteMonitorState::Failing,
+        statusCode: 503,
+        responseMs: 100,
+        expiresAt: null,
+        errorType: $code,
+        errorMessage: null,
+    ));
+    workSiteMonitorAlertQueue();
+
+    Notification::assertSentOnDemand(SiteMonitorIncidentNotification::class, function (SiteMonitorIncidentNotification $notification, array $channels, AnonymousNotifiable $notifiable) use ($code): bool {
+        $text = implode(' ', $notification->toMail($notifiable)->introLines);
+
+        return ! str_contains($text, $code) && ! str_contains($text, (string) __('capell-site-monitor::package.failures.other'));
+    });
+})->with([
+    'connection_error',
+    'request_error',
+    'unexpected_status_code',
+    'response_too_slow',
+    'slow_response',
+    'response_too_large',
+    'too_many_redirects',
+    'keyword_missing',
+    'ssl_certificate_unavailable',
+    'ssl_certificate_untrusted',
+    'domain_expiry_tld_unsupported',
+    'domain_expiry_unavailable',
+    'expires_soon',
+    'invalid_status_range',
+    'target_host_unresolvable',
+    'monitor_job_failed',
+    'invalid_target_url',
+    'missing_target_host',
+    'target_url_credentials',
+    'unsafe_target_address',
+    'unsafe_target_host',
+    'unsupported_target_scheme',
+]);
+
+/** Bug caught: the first mail about a certificate or a domain came when it had already expired. */
+it('mails once for each expiry date before a certificate or a domain expires', function (SiteMonitorCheckType $type, int $quietDays): void {
+    Notification::fake();
+    config()->set('capell-site-monitor.alerts.mail_to', 'ops@example.com');
+    $target = alertTarget('Shopfront');
+    $target->forceFill(['check_type' => $type])->save();
+    $check = static function (CarbonImmutable $expiresAt) use ($target): void {
+        RecordSiteMonitorRunAction::run($target, new SiteMonitorCheckResultData(
+            state: SiteMonitorState::Warning,
+            statusCode: null,
+            responseMs: null,
+            expiresAt: $expiresAt,
+            errorType: 'expires_soon',
+            errorMessage: null,
+        ));
+        workSiteMonitorAlertQueue();
+    };
+
+    if ($quietDays > 0) {
+        $check(CarbonImmutable::now()->addDays($quietDays));
+        Notification::assertNothingSent();
+    }
+
+    $expiresAt = CarbonImmutable::now()->addDays(10);
+    $check($expiresAt);
+    $check($expiresAt);
+    Notification::assertSentOnDemandTimes(SiteMonitorIncidentNotification::class, 1);
+    Notification::assertSentOnDemand(SiteMonitorIncidentNotification::class, static function (SiteMonitorIncidentNotification $notification, array $channels, AnonymousNotifiable $notifiable) use ($expiresAt): bool {
+        $mail = $notification->toMail($notifiable);
+
+        return str_contains((string) $mail->subject, $expiresAt->isoFormat('LL'))
+            && str_contains(implode(' ', $mail->introLines), 'shopfront.example.com')
+            && $notification->toWebhook()->event === SiteMonitorIncidentAlertData::EVENT_EXPIRES_SOON;
+    });
+
+    $check($expiresAt->addDay());
+    Notification::assertSentOnDemandTimes(SiteMonitorIncidentNotification::class, 2);
+})->with([
+    'a certificate that may still renew itself is left alone' => [SiteMonitorCheckType::SslCertificate, 25],
+    'domain' => [SiteMonitorCheckType::DomainExpiry, 0],
+]);
+
+it('writes the expiry date the way the reader does', function (): void {
+    app()->setLocale('de');
+    $target = alertTarget('Shopfront');
+    $target->forceFill(['check_type' => SiteMonitorCheckType::DomainExpiry])->save();
+    $run = $target->runs()->create(['state' => SiteMonitorState::Warning, 'expires_at' => CarbonImmutable::parse('2027-03-05 12:00:00'), 'error_type' => 'expires_soon', 'checked_at' => now()]);
+    $mail = new SiteMonitorIncidentNotification(SiteMonitorIncidentAlertData::fromExpiry($target, $run))->toMail(new AnonymousNotifiable);
+
+    expect($mail->subject)->toContain('5. März 2027');
+});
+
+it('mails an expiry date after a snooze that hid it has ended', function (): void {
+    Notification::fake();
+    config()->set('capell-site-monitor.alerts.mail_to', 'ops@example.com');
+    $target = alertTarget('Shopfront');
+    $target->forceFill(['check_type' => SiteMonitorCheckType::DomainExpiry, 'alerts_snoozed_until' => CarbonImmutable::now()->addHour()])->save();
+    $result = new SiteMonitorCheckResultData(SiteMonitorState::Warning, null, null, CarbonImmutable::now()->addDays(10), 'expires_soon', null);
+
+    RecordSiteMonitorRunAction::run($target, $result);
+    Notification::assertNothingSent();
+
+    $target->refresh()->forceFill(['alerts_snoozed_until' => null])->save();
+    RecordSiteMonitorRunAction::run($target, $result);
+    workSiteMonitorAlertQueue();
+    Notification::assertSentOnDemandTimes(SiteMonitorIncidentNotification::class, 1);
+});
+
 it('sends nothing without addresses and skips recovery mail when switched off', function (): void {
     Notification::fake();
     config()->set('capell-site-monitor.alerts.mail_to', false);
@@ -108,6 +223,7 @@ it('sends nothing without addresses and skips recovery mail when switched off', 
 
     config()->set('capell-site-monitor.alerts.mail_to', 'ops@example.com');
     config()->set('capell-site-monitor.alerts.notify_on_recovery', false);
+
     $other = alertTarget('Other');
     RecordSiteMonitorRunAction::run($other, alertResult(SiteMonitorState::Failing));
     RecordSiteMonitorRunAction::run($other->refresh(), alertResult(SiteMonitorState::Passing));
@@ -130,7 +246,7 @@ function fakeAlertDns(): void
 
 function fakeSiteMonitorAlertHttp(): Factory
 {
-    $factory = app(SiteMonitorAlertHttpFactory::class)->client;
+    $factory = resolve(SiteMonitorAlertHttpFactory::class)->client;
     $factory->preventStrayRequests();
 
     return $factory;
@@ -233,6 +349,7 @@ it('preserves the incident and delivers the remaining channels when mail or Slac
         ->and($target->incidents()->firstOrFail()->status->value)->toBe('open');
     $http->assertSentCount(2);
     $http->assertSent(static fn (Request $request): bool => ($request->data()['event'] ?? null) === 'site_monitor.incident.opened');
+
     $exceptions->assertReportedCount(1);
     $exception = $exceptions->reported()[0];
     expect($exception)->toBeInstanceOf(RuntimeException::class)
@@ -248,6 +365,7 @@ it('refuses unsafe alert destinations and reports failure without exposing webho
     config()->set('capell-site-monitor.allow_private_targets', true);
     config()->set('capell-site-monitor.alerts.webhook_url', $url);
     config()->set('capell-site-monitor.alerts.mail_to', '');
+
     $target = alertTarget('Guarded');
 
     RecordSiteMonitorRunAction::run($target, alertResult(SiteMonitorState::Failing));
@@ -257,7 +375,7 @@ it('refuses unsafe alert destinations and reports failure without exposing webho
     expect($target->incidents()->firstOrFail()->status->value)->toBe('open');
     Exceptions::assertReportedCount(1);
     Exceptions::assertReported(static fn (SiteMonitorHttpAlertDeliveryException $exception): bool => ! str_contains($exception->getMessage(), 'endpoint-secret')
-        && $exception->getPrevious() === null);
+        && ! $exception->getPrevious() instanceof Throwable);
 })->with([
     'clear text' => 'http://alerts.example.com/endpoint-secret',
     'private address' => 'https://127.0.0.1/endpoint-secret',
@@ -346,6 +464,7 @@ it('keeps HTTP credentials out of notification sending and sent events', functio
     $url = 'https://alerts.example.com/notification-secret';
     config()->set('capell-site-monitor.alerts.' . $channel . '_url', $url);
     config()->set('capell-site-monitor.alerts.webhook_token', 'notification-bearer');
+
     $events = [];
     Event::listen([NotificationSending::class, NotificationSent::class], static function (NotificationSending|NotificationSent $event) use (&$events): void {
         $events[] = $event;
@@ -394,7 +513,7 @@ it('sanitises HTTP connection failures before dispatching a failed notification 
     Exceptions::assertReported(static fn (SiteMonitorHttpAlertDeliveryException $reported): bool => str_contains($reported->getMessage(), $channel)
         && str_contains($reported->getMessage(), ConnectionException::class)
         && ! str_contains($reported->getMessage(), '/failed-notification-secret')
-        && $reported->getPrevious() === null);
+        && ! $reported->getPrevious() instanceof Throwable);
 })->with(['slack', 'webhook']);
 
 it('leaves response compression untouched and keeps the wire-size guard for status-only alerts', function (string $channel): void {
@@ -423,6 +542,7 @@ it('enqueues one timed delivery per channel only once the incident commits', fun
         config()->set('queue.default', 'alert-failover');
         config()->set('queue.connections.alert-failover', ['driver' => 'failover', 'connections' => ['site-monitor-alerts']]);
     }
+
     config()->set('capell-site-monitor.alerts', [
         'mail_to' => 'ops@example.com',
         'slack_url' => 'https://alerts.example.com/slack-secret',
@@ -563,7 +683,7 @@ it('reports a timed-out delivery and leaves the next channel in the queue', func
 
     Exceptions::assertReportedCount(1);
     Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getMessage() === 'Site Monitor incident alert delivery timed out for slack.'
-        && $exception->getPrevious() === null);
+        && ! $exception->getPrevious() instanceof Throwable);
     expect(Queue::size())->toBe(1);
 
     workSiteMonitorAlertQueue();

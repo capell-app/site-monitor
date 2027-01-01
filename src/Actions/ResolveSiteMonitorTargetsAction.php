@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace Capell\SiteMonitor\Actions;
 
+use Capell\Core\Models\Site;
 use Capell\DiscoveryFoundation\Actions\BuildPublicUrlRegistryAction;
 use Capell\SiteMonitor\Enums\SiteMonitorCheckType;
+use Capell\SiteMonitor\Enums\SiteMonitorIncidentStatus;
 use Capell\SiteMonitor\Enums\SiteMonitorState;
 use Capell\SiteMonitor\Models\SiteMonitorTarget;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsFake;
 use Lorisleiva\Actions\Concerns\AsObject;
@@ -18,6 +21,10 @@ final class ResolveSiteMonitorTargetsAction
 {
     use AsFake;
     use AsObject;
+
+    private const string DISCOVERY_PACKAGE = 'capell-app/site-discovery';
+
+    private const string NO_LONGER_LISTED = 'no_longer_listed';
 
     private const string PUBLIC_URL_REGISTRY_ACTION = BuildPublicUrlRegistryAction::class;
 
@@ -30,6 +37,10 @@ final class ResolveSiteMonitorTargetsAction
 
         return SiteMonitorTarget::query()
             ->where('enabled', true)
+            // A deleted site is down on purpose. Its checks wait, and go on when the site is restored.
+            ->where(static fn (Builder $query): Builder => $query
+                ->whereNull('site_id')
+                ->orWhereIn('site_id', Site::query()->select('id')))
             ->when($siteId !== null, fn (Builder $query): Builder => $query->where('site_id', $siteId))
             ->when($targetId !== null, fn (Builder $query): Builder => $query->whereKey($targetId))
             ->orderBy('id')
@@ -53,6 +64,9 @@ final class ResolveSiteMonitorTargetsAction
         /** @var class-string $actionClass */
         $actionClass = self::PUBLIC_URL_REGISTRY_ACTION;
         $entries = $actionClass::run();
+        /** @var Collection<string, SiteMonitorTarget> $known */
+        $known = SiteMonitorTarget::query()->where('source_package', self::DISCOVERY_PACKAGE)->get()->keyBy('source_key');
+        $listed = [];
 
         foreach ($entries as $entry) {
             if (! is_object($entry)) {
@@ -74,12 +88,19 @@ final class ResolveSiteMonitorTargetsAction
             $title = data_get($entry, 'title');
             $routeName = data_get($entry, 'routeName');
 
-            $target = SiteMonitorTarget::query()->firstOrNew(
-                [
-                    'source_package' => 'capell-app/site-discovery',
-                    'source_key' => $sourceKey,
-                ],
-            );
+            $listed[$sourceKey] = true;
+            $target = $known->get($sourceKey) ?? new SiteMonitorTarget([
+                'source_package' => self::DISCOVERY_PACKAGE,
+                'source_key' => $sourceKey,
+            ]);
+
+            // The address was gone for a while and is back, for example after its page was published again.
+            if (($target->metadata[self::NO_LONGER_LISTED] ?? false) === true) {
+                $target->fill([
+                    'enabled' => true,
+                    'metadata' => Arr::except($target->metadata ?? [], [self::NO_LONGER_LISTED]),
+                ]);
+            }
 
             if (! $target->exists) {
                 $target->fill([
@@ -102,7 +123,31 @@ final class ResolveSiteMonitorTargetsAction
                 'url' => $canonicalUrl,
                 'route_name' => is_string($routeName) ? $routeName : null,
             ])->save();
+            $known->put($sourceKey, $target);
         }
+
+        // An empty list more likely means that nothing could be read than that every page is gone.
+        if ($listed !== []) {
+            $known->diffKeys($listed)->each($this->stopChecking(...));
+        }
+    }
+
+    /** A deleted page or a renamed address answers "not found" on purpose, so it is not an outage. */
+    private function stopChecking(SiteMonitorTarget $target): void
+    {
+        if (! $target->enabled) {
+            return;
+        }
+
+        $target->forceFill([
+            'enabled' => false,
+            'metadata' => [...($target->metadata ?? []), self::NO_LONGER_LISTED => true],
+        ])->save();
+
+        $target->openIncident()->first()?->forceFill([
+            'status' => SiteMonitorIncidentStatus::Resolved,
+            'resolved_at' => CarbonImmutable::now('UTC'),
+        ])->save();
     }
 
     private function integerConfig(string $key, int $default): int

@@ -17,6 +17,7 @@ use Capell\SiteMonitor\Contracts\SiteMonitorHostResolver;
 use Capell\SiteMonitor\Contracts\SiteMonitorHttpClient;
 use Capell\SiteMonitor\Events\SiteMonitorIncidentOpened;
 use Capell\SiteMonitor\Events\SiteMonitorIncidentResolved;
+use Capell\SiteMonitor\Events\SiteMonitorTargetExpiresSoon;
 use Capell\SiteMonitor\Events\SiteMonitorTargetFlapping;
 use Capell\SiteMonitor\Listeners\SendSiteMonitorIncidentAlertListener;
 use Capell\SiteMonitor\Models\SiteMonitorIncident;
@@ -59,6 +60,7 @@ final class SiteMonitorServiceProvider extends AbstractPackageServiceProvider
                 '2026_10_04_000001_remove_implicit_timestamp_updates_from_site_monitor',
                 '2026_11_20_000001_add_checks_windows_and_flapping_to_site_monitor_targets',
                 '2026_11_20_000002_add_alert_snooze_to_site_monitor_targets',
+                '2026_12_30_000010_index_the_columns_site_monitor_looks_up',
             ]);
     }
 
@@ -85,7 +87,7 @@ final class SiteMonitorServiceProvider extends AbstractPackageServiceProvider
             ->registerModels()
             ->registerProtectedTables();
 
-        Event::listen([SiteMonitorIncidentOpened::class, SiteMonitorIncidentResolved::class, SiteMonitorTargetFlapping::class], SendSiteMonitorIncidentAlertListener::class);
+        Event::listen([SiteMonitorIncidentOpened::class, SiteMonitorIncidentResolved::class, SiteMonitorTargetFlapping::class, SiteMonitorTargetExpiresSoon::class], SendSiteMonitorIncidentAlertListener::class);
 
         if (! (bool) config('capell-site-monitor.schedule_enabled', true)) {
             return;

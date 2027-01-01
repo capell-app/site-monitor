@@ -11,6 +11,7 @@ use Capell\Core\Models\Language;
 use Capell\Core\Models\Site;
 use Capell\Core\Support\Permissions\SiteAccess;
 use Capell\SiteMonitor\Actions\BuildSiteMonitorEvidenceAction;
+use Capell\SiteMonitor\Actions\DescribeSiteMonitorFailureAction;
 use Capell\SiteMonitor\Actions\OrderSiteMonitorTimestampsAction;
 use Capell\SiteMonitor\Actions\QueueSiteMonitorTargetCheckAction;
 use Capell\SiteMonitor\Enums\SiteMonitorCheckType;
@@ -33,6 +34,7 @@ use Filament\Resources\Pages\PageRegistration;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -47,6 +49,8 @@ use Override;
 
 final class SiteMonitorTargetResource extends Resource
 {
+    private const int DAILY_MINUTES = 1440;
+
     protected static ?string $cluster = SiteMonitorCluster::class;
 
     protected static ?string $slug = 'targets';
@@ -64,13 +68,13 @@ final class SiteMonitorTargetResource extends Resource
                 ->schema([
                     TextInput::make('name')->label(__('capell-site-monitor::package.fields.name'))->required()->maxLength(255),
                     TextInput::make('url')->label(__('capell-site-monitor::package.fields.url'))->url()->required()->maxLength(2048),
-                    Select::make('check_type')->label(__('capell-site-monitor::package.fields.check_type'))->options(self::checkTypeOptions())->required()->live(),
+                    Select::make('check_type')->label(__('capell-site-monitor::package.fields.check_type'))->options(self::checkTypeOptions())->required()->live()->afterStateUpdated(self::suggestInterval(...)),
                     Toggle::make('enabled')->label(__('capell-site-monitor::package.fields.enabled'))->default(true),
                     Select::make('site_id')->label(__('capell-site-monitor::package.fields.site_id'))->options(self::siteOptions(...))->searchable()->required(fn (): bool => ! SiteAccess::current()->isGlobal()),
                     Select::make('language_id')->label(__('capell-site-monitor::package.fields.language_id'))->options(static fn (): array => Language::query()->orderBy('name')->pluck('name', 'id')->all())->searchable(),
-                    TextInput::make('interval_minutes')->label(__('capell-site-monitor::package.fields.interval_minutes'))->numeric()->required()->minValue(1)->default(self::integerConfig('capell-site-monitor.default_interval_minutes', 5)),
+                    TextInput::make('interval_minutes')->label(__('capell-site-monitor::package.fields.interval_minutes'))->numeric()->required()->minValue(1)->maxValue(65535)->default(self::integerConfig('capell-site-monitor.default_interval_minutes', 5)),
                     TextInput::make('timeout_ms')->label(__('capell-site-monitor::package.fields.timeout_ms'))->numeric()->required()->minValue(SiteMonitorTimeout::MINIMUM_MS)->maxValue(SiteMonitorTimeout::maximumMs())->default(min(self::integerConfig('capell-site-monitor.default_timeout_ms', 5000), SiteMonitorTimeout::maximumMs())),
-                    TextInput::make('failure_threshold')->label(__('capell-site-monitor::package.fields.failure_threshold'))->numeric()->required()->minValue(1)->default(self::integerConfig('capell-site-monitor.default_failure_threshold', 2)),
+                    TextInput::make('failure_threshold')->label(__('capell-site-monitor::package.fields.failure_threshold'))->numeric()->required()->minValue(1)->maxValue(255)->default(self::integerConfig('capell-site-monitor.default_failure_threshold', 2)),
                     TextInput::make('expected_status_minimum')->label(__('capell-site-monitor::package.fields.expected_status_minimum'))->numeric()->required()->minValue(100)->maxValue(599)->default(200)->visible(fn (Get $get): bool => $get('check_type') === SiteMonitorCheckType::HttpStatus->value),
                     TextInput::make('expected_status_maximum')->label(__('capell-site-monitor::package.fields.expected_status_maximum'))->numeric()->required()->minValue(100)->maxValue(599)->default(399)->gte('expected_status_minimum')->validationMessages(['gte' => __('capell-site-monitor::package.validation.status_range')])->helperText(__('capell-site-monitor::package.validation.status_range'))->visible(fn (Get $get): bool => $get('check_type') === SiteMonitorCheckType::HttpStatus->value),
                     TextInput::make('expected_keyword')->label(__('capell-site-monitor::package.fields.expected_keyword'))->maxLength(255)->visible(fn (Get $get): bool => $get('check_type') === SiteMonitorCheckType::HttpStatus->value),
@@ -91,10 +95,10 @@ final class SiteMonitorTargetResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->columns([
-            TextColumn::make('name')->label(__('capell-site-monitor::package.fields.name'))->searchable()->sortable(),
+            TextColumn::make('name')->label(__('capell-site-monitor::package.fields.name'))->searchable()->sortable()->limit(40)->tooltip(fn (SiteMonitorTarget $record): string => $record->name),
             TextColumn::make('url')->label(__('capell-site-monitor::package.fields.url'))->searchable()->limit(56)->copyable(),
             TextColumn::make('check_type')->label(__('capell-site-monitor::package.fields.check_type'))->badge()->sortable(),
-            TextColumn::make('current_state')->label(__('capell-site-monitor::package.fields.current_state'))->badge()->sortable(),
+            TextColumn::make('current_state')->label(__('capell-site-monitor::package.fields.current_state'))->badge()->sortable()->description(fn (SiteMonitorTarget $record): ?string => DescribeSiteMonitorFailureAction::run($record->latestRun?->error_type, $record->latestRun?->status_code)),
             TextColumn::make('evidence')->label(__('capell-site-monitor::package.fields.evidence'))->state(fn (SiteMonitorTarget $record): string => BuildSiteMonitorEvidenceAction::run($record)->label())->badge()->description(fn (SiteMonitorTarget $record): ?string => BuildSiteMonitorEvidenceAction::run($record)->guidance()),
             TextColumn::make('latestRun.response_ms')->label(__('capell-site-monitor::package.fields.response_ms'))->numeric()->suffix(' ms')->sortable(),
             TextColumn::make('consecutive_failures')->label(__('capell-site-monitor::package.fields.consecutive_failures'))->numeric()->sortable(),
@@ -147,6 +151,20 @@ final class SiteMonitorTargetResource extends Resource
             'create' => CreateSiteMonitorTarget::route('/create'),
             'edit' => EditSiteMonitorTarget::route('/{record}/edit'),
         ];
+    }
+
+    /** A certificate or a domain changes its date once in months, so a new target asks for it once a day. */
+    private static function suggestInterval(mixed $state, Get $get, Set $set, string $operation): void
+    {
+        $minutes = $get('interval_minutes');
+        $default = self::integerConfig('capell-site-monitor.default_interval_minutes', 5);
+
+        if ($operation !== 'create' || ! is_numeric($minutes) || ! in_array((int) $minutes, [$default, self::DAILY_MINUTES], true)) {
+            return;
+        }
+
+        $type = $state instanceof SiteMonitorCheckType ? $state->value : $state;
+        $set('interval_minutes', $type === SiteMonitorCheckType::HttpStatus->value ? $default : self::DAILY_MINUTES);
     }
 
     /**

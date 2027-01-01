@@ -31,7 +31,9 @@ final class PruneSiteMonitorRunsAction
         $cutoff = CarbonImmutable::now('UTC')->subDays($retentionDays);
 
         /** @var Builder<SiteMonitorRun> $query */
-        $query = SiteMonitorRun::query();
+        $query = SiteMonitorRun::query()
+            // This runs every minute, so recent results stay unread. Stored wall times differ from UTC by less than a day.
+            ->where('checked_at', '<', $cutoff->addDay());
 
         if ($protectedRunIds !== []) {
             $query->whereNotIn('id', $protectedRunIds);

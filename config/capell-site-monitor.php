@@ -11,6 +11,8 @@ return [
     'allow_private_targets' => false,
     'max_redirects' => 5,
     'ssl_expiry_warning_days' => 30,
+    // Certificates that renew themselves do so about 30 days before they expire. One that is this close has not.
+    'ssl_expiry_alert_days' => 14,
     'domain_expiry_warning_days' => 45,
     // A target is flapping when its up/down state changed at least `flap_change_threshold`
     // times within its last `flap_window_runs` runs. It alerts once, then stays quiet until it settles.

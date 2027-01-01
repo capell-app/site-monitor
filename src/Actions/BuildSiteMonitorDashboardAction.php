@@ -24,17 +24,15 @@ final class BuildSiteMonitorDashboardAction
 
     public function handle(): SiteMonitorDashboardData
     {
-        // Mixed legacy wall times cannot be ordered in SQL. Keep only the most
-        // recent 100 instants in memory while streaming the retained run history.
-        $recentRuns = (new SiteMonitorRun)->newCollection();
-        foreach (SiteMonitorRun::query()->whereNotNull('response_ms')->cursor() as $run) {
-            $recentRuns->push($run);
-            $recentRuns = $recentRuns
-                ->sort(static fn (SiteMonitorRun $left, SiteMonitorRun $right): int => ($right->checked_at <=> $left->checked_at) ?: ($right->getKey() <=> $left->getKey()))
-                ->take(100);
-        }
-
-        $responseTimes = $recentRuns
+        // Mixed legacy wall times cannot be ordered in SQL. Read the newest results only, never the whole
+        // retained history, and pick the most recent 100 of those by their exact instant.
+        $responseTimes = SiteMonitorRun::query()
+            ->whereNotNull('response_ms')
+            ->latest('id')
+            ->limit(200)
+            ->get()
+            ->sort(static fn (SiteMonitorRun $left, SiteMonitorRun $right): int => ($right->checked_at <=> $left->checked_at) ?: ($right->getKey() <=> $left->getKey()))
+            ->take(100)
             ->pluck('response_ms')
             ->map(static function (mixed $value): ?int {
                 if (is_int($value)) {
@@ -87,6 +85,8 @@ final class BuildSiteMonitorDashboardAction
             medianResponseMs: is_int($medianResponseMs) ? $medianResponseMs : null,
             overdueTargets: $overdueTargets,
             neverCheckedTargets: $neverCheckedTargets,
+            // A target nobody has checked yet is counted above; this is a check that came back without an answer.
+            unknownTargets: SiteMonitorTarget::query()->where('current_state', SiteMonitorState::Unknown->value)->whereNotNull('last_checked_at')->count(),
         );
     }
 }

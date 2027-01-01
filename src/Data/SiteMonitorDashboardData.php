@@ -21,5 +21,6 @@ final class SiteMonitorDashboardData extends Data
         public readonly ?int $medianResponseMs,
         public readonly int $overdueTargets = 0,
         public readonly int $neverCheckedTargets = 0,
+        public readonly int $unknownTargets = 0,
     ) {}
 }

@@ -18,6 +18,8 @@ final class SiteMonitorIncidentAlertData extends Data
 
     public const string EVENT_FLAPPING = 'site_monitor.target.flapping';
 
+    public const string EVENT_EXPIRES_SOON = 'site_monitor.target.expires_soon';
+
     public function __construct(
         public readonly string $event,
         public readonly ?int $incidentId,
@@ -32,6 +34,8 @@ final class SiteMonitorIncidentAlertData extends Data
         public readonly string $checkedAt,
         public readonly string $openedAt,
         public readonly ?string $resolvedAt,
+        public readonly ?string $expiresAt = null,
+        public readonly ?string $checkType = null,
     ) {}
 
     public static function fromIncident(SiteMonitorIncident $incident, SiteMonitorTarget $target, SiteMonitorRun $run, bool $recovered): self
@@ -69,6 +73,27 @@ final class SiteMonitorIncidentAlertData extends Data
             checkedAt: $run->checked_at->toIso8601String(),
             openedAt: $run->checked_at->toIso8601String(),
             resolvedAt: null,
+        );
+    }
+
+    public static function fromExpiry(SiteMonitorTarget $target, SiteMonitorRun $run): self
+    {
+        return new self(
+            event: self::EVENT_EXPIRES_SOON,
+            incidentId: null,
+            targetId: $target->id,
+            targetName: $target->name,
+            targetUrl: self::origin($target->url),
+            state: $run->state->value,
+            statusCode: null,
+            responseMs: null,
+            errorType: $run->error_type,
+            failureCount: 0,
+            checkedAt: $run->checked_at->toIso8601String(),
+            openedAt: $run->checked_at->toIso8601String(),
+            resolvedAt: null,
+            expiresAt: $run->expires_at?->toIso8601String(),
+            checkType: $target->check_type->value,
         );
     }
 

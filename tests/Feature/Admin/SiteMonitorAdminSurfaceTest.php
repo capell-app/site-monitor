@@ -31,6 +31,7 @@ use Capell\SiteMonitor\Policies\SiteMonitorIncidentPolicy;
 use Capell\SiteMonitor\Policies\SiteMonitorTargetPolicy;
 use Capell\SiteMonitor\Tests\Fixtures\FakeSiteMonitorHttpClient;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
@@ -369,6 +370,49 @@ function siteMonitorPolicyPermission(string $ability, string $subject): string
         }
     })->permissionName();
 }
+
+/** Bug caught: the list said only "Failing", and the reason was stored where no screen showed it. */
+it('shows in the list why the last check failed', function (): void {
+    $site = Site::factory()->create();
+    $this->actingAs(siteMonitorPolicyActor([
+        siteMonitorPolicyPermission('view_any', 'SiteMonitorTarget'),
+    ], collect([(int) $site->getKey()])));
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    RecordSiteMonitorRunAction::run(siteMonitorResourceTarget((int) $site->getKey()), new SiteMonitorCheckResultData(
+        state: SiteMonitorState::Failing,
+        statusCode: null,
+        responseMs: null,
+        expiresAt: null,
+        errorType: 'connection_error',
+        errorMessage: null,
+    ));
+
+    Livewire::test(ListSiteMonitorTargets::class)
+        ->assertSee((string) __('capell-site-monitor::package.failures.connection_error'));
+});
+
+it('keeps the reason beside an incident after the target has recovered', function (): void {
+    $site = Site::factory()->create();
+    $this->actingAs(siteMonitorPolicyActor([
+        siteMonitorPolicyPermission('view_any', 'SiteMonitorIncident'),
+    ], collect([(int) $site->getKey()])));
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $target = siteMonitorResourceTarget((int) $site->getKey());
+    $target->forceFill(['failure_threshold' => 1])->save();
+    foreach ([[SiteMonitorState::Failing, 503, 'unexpected_status_code'], [SiteMonitorState::Passing, 200, null]] as [$state, $status, $error]) {
+        RecordSiteMonitorRunAction::run($target, new SiteMonitorCheckResultData(
+            state: $state,
+            statusCode: $status,
+            responseMs: 100,
+            expiresAt: null,
+            errorType: $error,
+            errorMessage: null,
+        ));
+    }
+
+    Livewire::test(ListSiteMonitorIncidents::class)
+        ->assertSee((string) __('capell-site-monitor::package.failures.unexpected_status_code', ['status' => 503]));
+});
 
 it('explains why a paused target cannot run from the real table', function (): void {
     Queue::fake();
@@ -746,4 +790,47 @@ it('names the boxes of a target for its owner, not for the code', function (): v
     Livewire::test(CreateSiteMonitorTarget::class)
         ->assertSee(['Check every (minutes)', 'Wait for an answer (ms)', 'Failures before an incident opens', 'Added by extension'])
         ->assertDontSee(['Timeout milliseconds', 'Source package', 'Source key']);
+});
+
+/** Bug caught: an address nobody needs any more could never be removed from the list. */
+it('lets only someone with the delete permission remove a target', function (bool $mayDelete): void {
+    $site = Site::factory()->create();
+    $this->actingAs(siteMonitorPolicyActor([
+        siteMonitorPolicyPermission('view_any', 'SiteMonitorTarget'),
+        siteMonitorPolicyPermission('update', 'SiteMonitorTarget'),
+        ...($mayDelete ? [siteMonitorPolicyPermission('delete', 'SiteMonitorTarget')] : []),
+    ], collect([(int) $site->getKey()])));
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    $target = siteMonitorResourceTarget((int) $site->getKey());
+    $page = Livewire::test(EditSiteMonitorTarget::class, ['record' => $target->id]);
+
+    if (! $mayDelete) {
+        $page->assertActionHidden(DeleteAction::class);
+
+        return;
+    }
+
+    $page->callAction(DeleteAction::class);
+
+    expect(SiteMonitorTarget::query()->whereKey($target->id)->exists())->toBeFalse();
+})->with(['may delete' => [true], 'may only edit' => [false]]);
+
+it('suggests a daily check for a certificate or a domain and refuses numbers the database cannot hold', function (): void {
+    $this->actingAs(siteMonitorPolicyActor([
+        siteMonitorPolicyPermission('view_any', 'SiteMonitorTarget'),
+        siteMonitorPolicyPermission('create', 'SiteMonitorTarget'),
+    ], collect([(int) Site::factory()->create()->getKey()])));
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+    Livewire::test(CreateSiteMonitorTarget::class)
+        ->set('data.check_type', SiteMonitorCheckType::DomainExpiry->value)
+        ->assertSchemaStateSet(['interval_minutes' => 1440])
+        ->set('data.check_type', SiteMonitorCheckType::HttpStatus->value)
+        ->assertSchemaStateSet(['interval_minutes' => 5])
+        ->set('data.interval_minutes', 30)
+        ->set('data.check_type', SiteMonitorCheckType::SslCertificate->value)
+        ->assertSchemaStateSet(['interval_minutes' => 30])
+        ->fillForm(['interval_minutes' => 70000, 'failure_threshold' => 300])
+        ->call('create')
+        ->assertHasFormErrors(['interval_minutes' => 'max', 'failure_threshold' => 'max']);
 });

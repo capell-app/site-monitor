@@ -92,6 +92,30 @@ it('records incidents but sends no alert while snoozed, and alerts again once th
     Notification::assertSentOnDemandTimes(SiteMonitorIncidentNotification::class, 2);
 });
 
+/** Bug caught: an outage that began during a snooze and outlasted it was never announced to anyone. */
+it('announces an outage that began while snoozed and is still going on when the snooze ends', function (): void {
+    Notification::fake();
+    config()->set('capell-site-monitor.alerts.mail_to', 'ops@example.com');
+    $client = new FakeSiteMonitorHttpClient(snoozeResult(503));
+    app()->instance(SiteMonitorHttpClient::class, $client);
+    $target = snoozeTarget(['alerts_snoozed_until' => CarbonImmutable::now()->addHour()]);
+
+    runSnoozeCommand($target);
+    Notification::assertNothingSent();
+
+    $target->refresh()->forceFill(['alerts_snoozed_until' => CarbonImmutable::now()->subMinute()])->save();
+    runSnoozeCommand($target);
+    runSnoozeCommand($target);
+
+    expect(SiteMonitorIncident::query()->count())->toBe(1);
+    Notification::assertSentOnDemandTimes(SiteMonitorIncidentNotification::class, 1);
+
+    $client->replaceResult(snoozeResult(200));
+    runSnoozeCommand($target);
+
+    Notification::assertSentOnDemandTimes(SiteMonitorIncidentNotification::class, 2);
+});
+
 /** Bug caught: a sub-second target timeout being rounded up to a whole second on the real request. */
 it('sends the stored sub-second timeout on the request made by the run command', function (): void {
     $options = [];

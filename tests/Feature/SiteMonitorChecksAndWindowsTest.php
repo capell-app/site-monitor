@@ -9,6 +9,7 @@ use Capell\SiteMonitor\Data\SiteMonitorCheckResultData;
 use Capell\SiteMonitor\Data\SiteMonitorIncidentAlertData;
 use Capell\SiteMonitor\Enums\SiteMonitorCheckType;
 use Capell\SiteMonitor\Enums\SiteMonitorState;
+use Capell\SiteMonitor\Events\SiteMonitorIncidentOpened;
 use Capell\SiteMonitor\Models\SiteMonitorIncident;
 use Capell\SiteMonitor\Models\SiteMonitorRun;
 use Capell\SiteMonitor\Models\SiteMonitorTarget;
@@ -16,6 +17,7 @@ use Capell\SiteMonitor\Notifications\SiteMonitorIncidentNotification;
 use Capell\SiteMonitor\Tests\Fixtures\FakeSiteMonitorHttpClient;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 
 beforeEach(function (): void {
@@ -122,6 +124,7 @@ it('marks a flipping target as flapping and alerts once instead of on every flip
     config()->set('capell-site-monitor.alerts.mail_to', 'ops@example.com');
     config()->set('capell-site-monitor.flap_window_runs', 6);
     config()->set('capell-site-monitor.flap_change_threshold', 4);
+
     $client = new FakeSiteMonitorHttpClient(checksPage(status: 503));
     app()->instance(SiteMonitorHttpClient::class, $client);
     $target = checksTarget();
@@ -145,4 +148,35 @@ it('marks a flipping target as flapping and alerts once instead of on every flip
         SiteMonitorIncidentNotification::class,
         static fn (SiteMonitorIncidentNotification $notification): bool => $notification->toWebhook()->event === SiteMonitorIncidentAlertData::EVENT_FLAPPING,
     );
+});
+
+/** Bug caught: a site that flapped and then stayed down was only ever reported as flapping. */
+it('says that a target is down when it stops flapping by staying down', function (): void {
+    config()->set('capell-site-monitor.alerts.mail_to', 'ops@example.com');
+    config()->set('capell-site-monitor.flap_window_runs', 6);
+    config()->set('capell-site-monitor.flap_change_threshold', 4);
+
+    $client = new FakeSiteMonitorHttpClient(checksPage(status: 503));
+    app()->instance(SiteMonitorHttpClient::class, $client);
+    $target = checksTarget();
+    Notification::fake();
+    $opened = 0;
+    Event::listen(SiteMonitorIncidentOpened::class, static function () use (&$opened): void {
+        $opened++;
+    });
+
+    foreach ([503, 200, 503, 200, 503] as $status) {
+        $client->replaceResult(checksPage(status: $status));
+        runChecksCommand($target);
+    }
+
+    expect($target->refresh()->is_flapping)->toBeTrue();
+    $beforeItStayedDown = $opened;
+
+    for ($check = 1; $check <= 6; $check++) {
+        runChecksCommand($target);
+    }
+
+    expect($target->refresh()->is_flapping)->toBeFalse()
+        ->and($opened)->toBe($beforeItStayedDown + 1);
 });

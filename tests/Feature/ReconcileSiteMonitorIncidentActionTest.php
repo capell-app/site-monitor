@@ -68,6 +68,34 @@ it('resolves open incidents when the target passes again', function (): void {
             && $event->run->state === SiteMonitorState::Passing);
 });
 
+/** Bug caught: an incident opened over a renewal date nobody could look up stayed open, or mailed a recovery of nothing. */
+it('closes an incident about a renewal date that cannot be looked up without announcing a recovery', function (): void {
+    Event::fake([SiteMonitorIncidentOpened::class, SiteMonitorIncidentResolved::class]);
+    $target = createSiteMonitorTarget(['failure_threshold' => 1]);
+    $incident = SiteMonitorIncident::query()->create([
+        'target_id' => $target->id,
+        'status' => SiteMonitorIncidentStatus::Open,
+        'summary' => 'Opened by an earlier version',
+        'opened_at' => now(),
+        'metadata' => ['last_error_type' => 'domain_expiry_tld_unsupported'],
+    ]);
+
+    RecordSiteMonitorRunAction::run($target, siteMonitorResult(SiteMonitorState::Unknown));
+
+    expect($incident->refresh()->status)->toBe(SiteMonitorIncidentStatus::Resolved);
+    Event::assertNotDispatched(SiteMonitorIncidentResolved::class);
+});
+
+it('keeps an incident about a real outage open while a check has no answer', function (): void {
+    Event::fake([SiteMonitorIncidentOpened::class, SiteMonitorIncidentResolved::class]);
+    $target = createSiteMonitorTarget(['failure_threshold' => 1]);
+    RecordSiteMonitorRunAction::run($target, siteMonitorResult(SiteMonitorState::Failing));
+
+    RecordSiteMonitorRunAction::run($target->refresh(), siteMonitorResult(SiteMonitorState::Unknown));
+
+    expect(SiteMonitorIncident::query()->firstOrFail()->status)->toBe(SiteMonitorIncidentStatus::Open);
+});
+
 it('does not dispatch duplicate open events for existing open incidents', function (): void {
     Event::fake([
         SiteMonitorIncidentOpened::class,

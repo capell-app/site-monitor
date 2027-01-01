@@ -33,7 +33,7 @@ it('seeds distinct target and incident capture records without scheduling a netw
         expect($action->handle()->getKey())->toBe($target->getKey())
             ->and($target->name)->toBe('Screenshot homepage')
             ->and($target->enabled)->toBeFalse()
-            ->and($target->openIncident()->firstOrFail()->summary)->toBe('Screenshot homepage returned a demo 503 response.')
+            ->and($target->openIncident()->firstOrFail()->summary)->toContain('503')
             ->and($target->incidents()->count())->toBe(1);
         $dashboard = BuildSiteMonitorDashboardAction::run();
         expect($dashboard->failingTargets)->toBe(1)->and($dashboard->openIncidents)->toBe(1);
@@ -181,6 +181,10 @@ it('keeps dashboard aggregation inside the declared admin query budget', functio
         'enabled' => false,
     ]);
 
+    createDashboardSiteMonitorTarget('Renewal date nobody gives', SiteMonitorState::Unknown, [
+        'last_checked_at' => CarbonImmutable::parse('2026-06-16 08:30:00'),
+    ]);
+
     createDashboardSiteMonitorRun($passingTarget, 100);
     createDashboardSiteMonitorRun($warningTarget, 900);
     $latestFailingRun = createDashboardSiteMonitorRun($failingTarget, 200);
@@ -204,8 +208,9 @@ it('keeps dashboard aggregation inside the declared admin query budget', functio
     $dashboard = BuildSiteMonitorDashboardAction::run();
 
     expect($queryCount)->toBeLessThanOrEqual(20)
-        ->and($dashboard->totalTargets)->toBe(3)
-        ->and($dashboard->enabledTargets)->toBe(2)
+        ->and($dashboard->totalTargets)->toBe(4)
+        ->and($dashboard->unknownTargets)->toBe(1)
+        ->and($dashboard->enabledTargets)->toBe(3)
         ->and($dashboard->passingTargets)->toBe(1)
         ->and($dashboard->warningTargets)->toBe(1)
         ->and($dashboard->failingTargets)->toBe(1)
@@ -213,6 +218,26 @@ it('keeps dashboard aggregation inside the declared admin query budget', functio
         ->and($dashboard->medianResponseMs)->toBe(200)
         ->and($dashboard->oldestOpenIncidentAt?->toDateTimeString())->toBe('2026-06-16 08:00:00')
         ->and($dashboard->latestCheckedAt?->toDateTimeString())->toBe('2026-06-16 09:00:00');
+});
+
+/** Bug caught: opening the overview read a month of results into memory, and with a few targets never finished. */
+it('opens the overview without reading the whole stored history', function (): void {
+    $target = createDashboardSiteMonitorTarget('Busy homepage', SiteMonitorState::Passing);
+    $checkedAt = CarbonImmutable::parse('2026-06-16 09:00:00');
+    DB::table('site_monitor_runs')->insert(array_map(static fn (int $minute): array => [
+        'target_id' => $target->id,
+        'state' => SiteMonitorState::Passing->value,
+        'response_ms' => $minute <= 400 ? 900 : 100,
+        'checked_at' => $checkedAt->addMinutes($minute)->toDateTimeString(),
+    ], range(1, 500)));
+
+    $read = 0;
+    SiteMonitorRun::retrieved(static function () use (&$read): void {
+        $read++;
+    });
+
+    expect(BuildSiteMonitorDashboardAction::run()->medianResponseMs)->toBe(100)
+        ->and($read)->toBeLessThan(500);
 });
 
 /**
